@@ -1,6 +1,6 @@
 class_name TuningPanel
 extends PanelContainer
-## Live movement tuning (F1 / Tab). Every exported range in MovementSettings
+## Live movement tuning (F1). Every exported range in MovementSettings
 ## gets a slider, grouped like the inspector. Changes apply instantly, so you
 ## can keep running (WASD still works) while you drag. "Copy .tres" puts the
 ## changed values on the clipboard in the format of movement_default.tres.

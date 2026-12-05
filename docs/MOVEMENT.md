@@ -13,16 +13,18 @@ A first-person movement playground for the wizard roguelite: a sky island with a
 
 | Input | Action |
 | --- | --- |
-| WASD or arrows, mouse | Move, look |
+| WASD or arrows, mouse | Move, look (arrows do not move you in the arrow-key spell prototype) |
 | Space | Jump. Press again in the air to double jump |
 | Shift | Sprint (hold, toggle or always on: Esc menu) |
 | Ctrl or C | Crouch. Slide when you are moving fast |
-| E, right mouse or mouse button 4 | Blink (2 charges) |
+| E, right mouse or mouse button 4 | Blink (2 charges). Right mouse opens the spell mix menu instead in the number code spell prototype |
+| Left click, right click, Tab, 1 to 4, arrows | Spell crafting, depending on the prototype: see [SPELLS.md](SPELLS.md) |
+| F2 | Switch spell crafting prototype |
 | Jump at a rune-marked blue wall, hold W | Wall run. Jump again to wall jump |
 | Jump at a ledge, hold W | Mantle. Low ledges are vaulted just by running into them |
 | R | Restart the run |
 | Esc | Pause menu and player settings |
-| F1 or Tab | Live movement tuning panel |
+| F1 | Live movement tuning panel |
 | H | Show or hide the help panel |
 | F3 | Debug readout |
 | F4 | Slow motion: 1x, 0.5x, 0.25x |
@@ -57,7 +59,7 @@ The player script only moves the body. Everything you see and hear listens to it
 
 ## Tuning
 
-- **In game:** press F1 or Tab. Every value in `MovementSettings` gets a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them.
+- **In game:** press F1. Every value in `MovementSettings` gets a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them.
 - **In the editor:** open `game/player/movement_default.tres` in the inspector. Every field has a tooltip.
 - **Player settings** (Esc): mouse sensitivity in degrees per mouse count (0.07 matches Source games at 3.2), FOV, gamepad look speed, head bob, screen shake, invert Y, speed lines and sprint mode. Saved to `user://settings.cfg`.
 
@@ -74,7 +76,8 @@ The demo bot finishes in **24.08 s**.
 From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
-# 23 movement tests in tiny generated arenas, driven by scripted input
+# 39 tests: 23 movement tests in tiny generated arenas, driven by scripted
+# input, and 16 spell tests (see SPELLS.md)
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall
 
@@ -82,7 +85,7 @@ godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --o
 godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn
 ```
 
-The unit tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, step-up, slide, downhill slide, slide jump, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
+The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, step-up, slide, downhill slide, slide jump, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
 
 The bot (`tools/demo_bot.gd`) plays through the same `InputFrame` path as the keyboard. Its route is plain GDScript: steer at a point, `await until(condition)`, press a button.
 
@@ -113,10 +116,11 @@ godot --headless --path game --script res://tools/build_level.gd
 | --- | --- |
 | `core/input_frame.gd` | One physics tick of input. Devices, tests and the bot all produce these. |
 | `core/game_settings.gd` | Player preferences (autoload). |
-| `player/player.gd` | The movement state machine: GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE. `simulate(frame, delta)` advances one tick. |
+| `player/player.gd` | The movement state machine: GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, and GRAPPLE for the Void Tether spell. `simulate(frame, delta)` advances one tick. |
 | `player/movement_settings.gd` | Every movement number, with ranges and tooltips. |
 | `player/camera_rig.gd`, `player/viewmodel.gd` | Camera feel and the staff. |
 | `level/time_trial.gd` | Rings, splits, checkpoints, records. |
+| `spells/` | Spell crafting prototypes: see [SPELLS.md](SPELLS.md). |
 | `ui/`, `fx/`, `audio/` | HUD, menus, tuning panel, shaders, synthesized sound. |
 | `tools/` | Level builder, screenshots, demo bot, web build, input map setup. |
 | `tests/` | Unit tests and the course run. |

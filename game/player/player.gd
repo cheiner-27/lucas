@@ -3,9 +3,12 @@ extends CharacterBody3D
 ## First-person wizard movement.
 ##
 ## Each physics tick reads one InputFrame and runs a small state machine:
-## GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE. All tuning lives in
+## GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE. All tuning lives in
 ## MovementSettings. Feel effects (camera, staff, sound, HUD) listen to the
 ## signals below instead of living in here, so this file stays about motion.
+##
+## Crafted spells that move you (Void Tether, Eclipse Step) arrive in the
+## InputFrame like any other button and are handled here too.
 
 signal jumped(kind: StringName) ## &"ground", &"air" or &"wall"
 signal landed(impact_speed: float)
@@ -18,11 +21,19 @@ signal slide_ended
 signal mantle_started(height: float)
 signal stepped(height: float)
 signal respawned
+signal grapple_started(anchor: Vector3)
+signal grapple_ended
+signal eclipse_stepped(from: Vector3, to: Vector3)
 
-enum State { GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE }
+enum State { GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE }
 enum SprintMode { HOLD, TOGGLE, ALWAYS }
 
-const STATE_NAMES: PackedStringArray = ["Ground", "Air", "Wall run", "Slide", "Blink", "Mantle"]
+const STATE_NAMES: PackedStringArray = ["Ground", "Air", "Wall run", "Slide", "Blink", "Mantle", "Grapple"]
+## Spell ids (SpellBook) this file knows how to cast. Others are ignored here.
+const TETHER := &"void_tether"
+const ECLIPSE := &"eclipse_step"
+## Aimed spells ignore surfaces closer than this, such as the floor at your feet.
+const SPELL_MIN_RANGE := 2.5
 const RADIUS := 0.4
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.0
@@ -43,6 +54,9 @@ const WALLRUN_STICK := 1.5
 var input_provider: Callable
 ## False while a menu is open: devices are ignored and the wizard coasts.
 var input_enabled := true
+## False while something else owns the mouse and right stick (the spell
+## radial): the view holds still but movement keys still work.
+var look_enabled := true
 var sprint_mode: SprintMode = SprintMode.HOLD
 
 var state: State = State.AIR
@@ -55,6 +69,8 @@ var crouched := false
 var sprinting := false
 ## Horizontal unit normal of the wall being run on (or last run on).
 var wall_normal := Vector3.ZERO
+## The point Void Tether is reeling you toward.
+var grapple_anchor := Vector3.ZERO
 var last_frame := InputFrame.new()
 
 var _jump_buffer := 0.0
@@ -77,6 +93,8 @@ var _mantle_t := 0.0
 var _mantle_time := 0.25
 var _mantle_exit := Vector3.ZERO
 var _sprint_toggled := false
+var _grapple_stuck := 0.0
+var _requested_spell: StringName = &""
 var _spawn := Transform3D.IDENTITY
 var _latched: Dictionary = {}
 var _exclude: Array[RID] = []
@@ -118,7 +136,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not input_enabled or input_provider.is_valid():
 		return
 	var motion := event as InputEventMouseMotion
-	if motion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if motion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and look_enabled:
 		var sens := deg_to_rad(GameSettings.mouse_sensitivity)
 		var invert := -1.0 if GameSettings.invert_y else 1.0
 		look_yaw = wrapf(look_yaw - motion.screen_relative.x * sens, -PI, PI)
@@ -130,7 +148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if not input_enabled or input_provider.is_valid():
+	if not input_enabled or not look_enabled or input_provider.is_valid():
 		return
 	var stick := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
 	if stick.length_squared() > 0.0:
@@ -156,6 +174,7 @@ func _sample_devices() -> InputFrame:
 	f.pitch = look_pitch
 	if not input_enabled:
 		_latched.clear()
+		_requested_spell = &""
 		return f
 	f.move = Input.get_vector(&"move_left", &"move_right", &"move_back", &"move_forward")
 	f.jump_held = Input.is_action_pressed(&"jump")
@@ -165,8 +184,16 @@ func _sample_devices() -> InputFrame:
 	f.blink_pressed = _latched.has(&"blink")
 	f.crouch_pressed = _latched.has(&"crouch")
 	f.sprint_pressed = _latched.has(&"sprint")
+	f.spell = _requested_spell
 	_latched.clear()
+	_requested_spell = &""
 	return f
+
+
+## Cast a crafted spell on the next tick, the way a key press is latched.
+## Spells without movement logic are ignored by the player.
+func request_spell(spell_id: StringName) -> void:
+	_requested_spell = spell_id
 
 
 # --- Simulation ---------------------------------------------------------------
@@ -183,6 +210,8 @@ func simulate(f: InputFrame, delta: float) -> void:
 	if f.jump_pressed:
 		_jump_buffer = settings.jump_buffer_time
 	_update_sprint(f)
+	if f.spell != &"":
+		cast_spell(f.spell)
 	if f.blink_pressed and can_blink():
 		_start_blink()
 	match state:
@@ -198,6 +227,8 @@ func simulate(f: InputFrame, delta: float) -> void:
 			_tick_blink(delta)
 		State.MANTLE:
 			_tick_mantle(delta)
+		State.GRAPPLE:
+			_tick_grapple(delta)
 	if global_position.y < KILL_Y:
 		respawn()
 
@@ -793,6 +824,209 @@ func _tick_mantle(delta: float) -> void:
 		_change_state(State.AIR)
 
 
+# --- Spells: Void Tether and Eclipse Step -------------------------------------
+
+## Can this spell be cast right now? Aimed spells need something in range.
+func can_cast_spell(spell_id: StringName) -> bool:
+	match spell_id:
+		TETHER:
+			return not grapple_target().is_empty()
+		ECLIPSE:
+			return not eclipse_target().is_empty()
+	return true
+
+
+## Cast a crafted spell. False if it has no movement logic here, or nothing
+## to aim at.
+func cast_spell(spell_id: StringName) -> bool:
+	match spell_id:
+		TETHER:
+			return _start_grapple()
+		ECLIPSE:
+			return _eclipse_step()
+	return false
+
+
+func eye_position() -> Vector3:
+	return global_position + Vector3.UP * eye_height()
+
+
+## Where you are looking, pitch included.
+func look_direction() -> Vector3:
+	return Basis.from_euler(Vector3(look_pitch, look_yaw, 0.0)) * Vector3.FORWARD
+
+
+## Where Void Tether would latch: the first surface along your view within
+## range, as {position, normal}, or {} if there is none.
+func grapple_target() -> Dictionary:
+	if state == State.MANTLE:
+		return {}
+	var hit := _view_ray(settings.tether_range)
+	if hit.is_empty() or eye_position().distance_to(hit["position"]) < SPELL_MIN_RANGE:
+		return {}
+	return {"position": hit["position"], "normal": hit["normal"]}
+
+
+func _start_grapple() -> bool:
+	var hit := grapple_target()
+	if hit.is_empty():
+		return false
+	grapple_anchor = hit["position"]
+	if state == State.WALL_RUN:
+		_block_wall(wall_normal, _wall_d)
+	if crouched and _body_fits(global_position, STAND_HEIGHT):
+		_set_crouched(false)
+	velocity += (grapple_anchor - _body_center()).normalized() * settings.tether_boost
+	if is_on_floor():
+		velocity.y = maxf(velocity.y, 4.0) # lift off, or ground friction fights the pull
+	air_jumps_left = settings.air_jumps
+	_grapple_stuck = 0.0
+	_jump_buffer = 0.0
+	_change_state(State.GRAPPLE)
+	grapple_started.emit(grapple_anchor)
+	return true
+
+
+## Reel toward the anchor: speed builds along the tether up to tether_speed,
+## sideways drift fades, and a little gravity still applies. Jump lets go and
+## keeps the speed; arriving pops you up so you clear the lip of a ledge.
+func _tick_grapple(delta: float) -> void:
+	var to := grapple_anchor - _body_center()
+	var dist := to.length()
+	if _jump_buffer > 0.0:
+		_jump_buffer = 0.0
+		_change_state(State.AIR)
+		velocity.y = maxf(velocity.y, 0.0) + settings.tether_release_hop
+		jumped.emit(&"tether")
+		_tick_air(delta)
+		return
+	var arrived := dist < settings.tether_arrive_distance
+	if arrived or last_frame.crouch_pressed or state_time > settings.tether_max_time or _grapple_stuck > 0.2:
+		_change_state(State.AIR)
+		if arrived:
+			velocity.y = maxf(velocity.y, settings.tether_arrive_hop)
+		_tick_air(delta)
+		return
+	var dir := to / dist
+	var along := velocity.dot(dir)
+	var side := (velocity - dir * along) * exp(-settings.tether_straighten * delta)
+	if along < settings.tether_speed:
+		along = minf(along + settings.tether_pull * delta, settings.tether_speed)
+	velocity = dir * along + side
+	velocity.y -= settings.gravity * settings.tether_gravity * delta
+	velocity += _wish_dir() * settings.tether_steer * delta
+	var before := global_position
+	move_and_slide()
+	# Snagged on something between you and the anchor: let go.
+	if global_position.distance_to(before) < maxf(velocity.length(), 2.0) * delta * 0.25:
+		_grapple_stuck += delta
+	else:
+		_grapple_stuck = 0.0
+
+
+## Where Eclipse Step would put your feet, as {feet, crouch}, or {} if nowhere
+## along your view fits. Aim at a floor to stand on it, at a wall just below
+## its top to land on top, at any other wall to arrive in front of it, or at
+## open air to arrive in mid-air at full range.
+func eclipse_target() -> Dictionary:
+	if state == State.MANTLE:
+		return {}
+	var from := eye_position()
+	var dir := look_direction()
+	var hit := _view_ray(settings.eclipse_range)
+	var end: Vector3 = hit["position"] if not hit.is_empty() else from + dir * settings.eclipse_range
+	var candidates: Array[Vector3] = []
+	if hit.is_empty():
+		candidates.append(end - Vector3.UP * STAND_EYE)
+	else:
+		var n: Vector3 = hit["normal"]
+		if n.y > 0.7:
+			candidates.append(end + Vector3.UP * 0.02)
+		elif n.y > -0.7:
+			var out := Vector3(n.x, 0.0, n.z).normalized()
+			var ledge := _ledge_top(end - out * (RADIUS + 0.1), settings.eclipse_ledge_assist)
+			# Only a ledge you can see standing on: otherwise a wall that meets a
+			# ceiling would offer the roof above it.
+			if ledge.is_finite() and _clear_line(from, ledge + Vector3.UP * STAND_EYE):
+				candidates.append(ledge)
+			candidates.append(_feet_under(end + out * (RADIUS + 0.12)))
+	for feet in candidates:
+		var fit := _fit_height(feet)
+		if fit > 0.0 and feet.distance_to(global_position) >= SPELL_MIN_RANGE:
+			return {"feet": feet, "crouch": fit < STAND_HEIGHT}
+	# Nothing fits where you aimed (a ceiling, a gap too tight): step back
+	# along your view until the body fits.
+	var d := from.distance_to(end) - 0.5
+	while d >= SPELL_MIN_RANGE:
+		var feet := _feet_under(from + dir * d)
+		var fit := _fit_height(feet)
+		if fit > 0.0:
+			return {"feet": feet, "crouch": fit < STAND_HEIGHT}
+		d -= 0.5
+	return {}
+
+
+func _eclipse_step() -> bool:
+	var target := eclipse_target()
+	if target.is_empty():
+		return false
+	var from := global_position
+	if state == State.WALL_RUN:
+		_block_wall(wall_normal, _wall_d)
+	_set_crouched(bool(target["crouch"]))
+	global_position = target["feet"]
+	velocity *= settings.eclipse_keep_speed
+	_change_state(State.AIR)
+	reset_physics_interpolation()
+	eclipse_stepped.emit(from, global_position)
+	return true
+
+
+func _view_ray(reach: float) -> Dictionary:
+	var from := eye_position()
+	var q := PhysicsRayQueryParameters3D.create(from, from + look_direction() * reach, WORLD_MASK, _exclude)
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+
+## Standing height that fits at these feet: STAND_HEIGHT, CROUCH_HEIGHT, or 0.
+func _fit_height(feet: Vector3) -> float:
+	if _body_fits(feet, STAND_HEIGHT):
+		return STAND_HEIGHT
+	if _body_fits(feet, CROUCH_HEIGHT):
+		return CROUCH_HEIGHT
+	return 0.0
+
+
+## Feet for a body whose eyes are at `eye`: on the floor if one is within a
+## short drop below standing height, otherwise in mid-air.
+func _feet_under(eye: Vector3) -> Vector3:
+	var q := PhysicsRayQueryParameters3D.create(eye, eye + Vector3.DOWN * (STAND_EYE + 0.75), WORLD_MASK, _exclude)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.7:
+		return (hit["position"] as Vector3) + Vector3.UP * 0.02
+	return eye - Vector3.UP * STAND_EYE
+
+
+## The walkable top of a wall, found from `inside` (a point just inside its
+## face), if the top is no more than `reach` above that point. Not finite if
+## the wall is taller: the probe then starts inside the wall and hits nothing.
+func _ledge_top(inside: Vector3, reach: float) -> Vector3:
+	var q := PhysicsRayQueryParameters3D.create(inside + Vector3.UP * reach, inside + Vector3.DOWN * 0.05, WORLD_MASK, _exclude)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or (hit["normal"] as Vector3).y < 0.7:
+		return Vector3.INF
+	return (hit["position"] as Vector3) + Vector3.UP * 0.02
+
+
+func _clear_line(from: Vector3, to: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, to, WORLD_MASK, _exclude)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _body_center() -> Vector3:
+	return global_position + Vector3.UP * (_shape.height * 0.5)
+
+
 # --- Helpers ------------------------------------------------------------------
 
 func _change_state(next: State) -> void:
@@ -808,6 +1042,8 @@ func _change_state(next: State) -> void:
 			wallrun_ended.emit()
 		State.BLINK:
 			blink_ended.emit()
+		State.GRAPPLE:
+			grapple_ended.emit()
 
 
 func _set_crouched(value: bool) -> void:

@@ -19,6 +19,8 @@ var sprint_held := false
 var crouch_pressed := false
 var crouch_held := false
 var blink_pressed := false
+## A crafted spell cast this tick, by its SpellBook id, or empty.
+var spell: StringName = &""
 
 
 func duplicate_frame() -> InputFrame:
@@ -33,4 +35,5 @@ func duplicate_frame() -> InputFrame:
 	f.crouch_pressed = crouch_pressed
 	f.crouch_held = crouch_held
 	f.blink_pressed = blink_pressed
+	f.spell = spell
 	return f

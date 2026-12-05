@@ -47,6 +47,11 @@ func _ready() -> void:
 	player.stepped.connect(_on_stepped)
 	player.mantle_started.connect(_on_mantle_started)
 	player.respawned.connect(_on_respawned)
+	player.grapple_started.connect(func(_anchor: Vector3) -> void: _fov_kick += 6.0)
+	# A teleport borrows the blink's screen blur and FOV punch.
+	player.eclipse_stepped.connect(func(_from: Vector3, _to: Vector3) -> void:
+		blink_amount = 1.0
+		_fov_kick += 9.0)
 	_snap_to_player()
 
 

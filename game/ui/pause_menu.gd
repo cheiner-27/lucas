@@ -1,12 +1,16 @@
 class_name PauseMenu
 extends Control
-## Esc menu: pauses the game and holds the player settings (GameSettings).
+## Esc menu: pauses the game and holds the player settings (GameSettings),
+## including which spell crafting prototype is live and your spell kit.
 
 signal resume_requested
 signal restart_requested
 signal clear_best_requested
 
 var _panel: PanelContainer
+var _spell_option: OptionButton
+var _kit_buttons: Array[Button] = []
+var _kit_note: Label
 
 
 func _ready() -> void:
@@ -58,6 +62,12 @@ func _ready() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(note)
 
+	box.add_child(HSeparator.new())
+	_spell_settings(box)
+	visibility_changed.connect(func() -> void:
+		if visible:
+			_refresh_spells())
+
 
 func _process(_delta: float) -> void:
 	if visible:
@@ -102,6 +112,74 @@ func _sprint_mode(grid: GridContainer) -> void:
 	o.item_selected.connect(func(i: int) -> void: GameSettings.set_value("sprint_mode", i))
 	grid.add_child(o)
 	grid.add_child(Control.new())
+
+
+func _spell_settings(box: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	var label := UiTheme.label("Spell input", 16)
+	label.custom_minimum_size.x = 96.0
+	row.add_child(label)
+	_spell_option = OptionButton.new()
+	for i in SpellCrafter.SCHEME_NAMES.size():
+		_spell_option.add_item(SpellCrafter.SCHEME_NAMES[i], i)
+	_spell_option.item_selected.connect(func(i: int) -> void: GameSettings.set_value("spell_input", i))
+	row.add_child(_spell_option)
+	row.add_child(UiTheme.label("F2 switches in game", 13, UiTheme.DIM))
+
+	var kit_row := HBoxContainer.new()
+	kit_row.add_theme_constant_override("separation", 6)
+	box.add_child(kit_row)
+	var kit_label := UiTheme.label("Spell kit", 16)
+	kit_label.custom_minimum_size.x = 102.0
+	kit_row.add_child(kit_label)
+	for e in SpellBook.ELEMENT_COUNT:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size.x = 84.0
+		var col: Color = SpellBook.ELEMENT_COLORS[e]
+		for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(key, col)
+		b.toggled.connect(_on_kit_toggled.bind(e))
+		kit_row.add_child(b)
+		# Without this a picked element turns grey while hovered.
+		b.add_theme_stylebox_override("hover_pressed", b.get_theme_stylebox("pressed"))
+		_kit_buttons.append(b)
+	_kit_note = UiTheme.label("", 13, UiTheme.DIM)
+	box.add_child(_kit_note)
+	_refresh_spells()
+
+
+## Picking adds an element to the end of the kit, so the order you pick in
+## sets keys 1 to 4. Unpicking closes the gap.
+func _on_kit_toggled(on: bool, element: int) -> void:
+	var kit: Array = GameSettings.spell_kit.duplicate()
+	if on and not kit.has(element):
+		if kit.size() >= SpellBook.KIT_SIZE:
+			_kit_buttons[element].set_pressed_no_signal(false)
+			_kit_note.text = "Your kit holds 4. Unpick one first."
+			return
+		kit.append(element)
+	elif not on:
+		kit.erase(element)
+	GameSettings.set_value("spell_kit", kit)
+	_refresh_spells()
+
+
+func _refresh_spells() -> void:
+	_spell_option.selected = GameSettings.spell_input
+	var kit: Array = GameSettings.spell_kit
+	for e in _kit_buttons.size():
+		var slot := kit.find(e)
+		_kit_buttons[e].set_pressed_no_signal(slot >= 0)
+		var element_name := SpellBook.ELEMENT_NAMES[e]
+		_kit_buttons[e].text = "%d  %s" % [slot + 1, element_name] if slot >= 0 else element_name
+	if kit.size() < SpellBook.KIT_SIZE:
+		_kit_note.text = "%d of 4 picked. The order you pick in sets keys 1 to 4 (up, right, down, left)." % kit.size()
+	else:
+		_kit_note.text = "The order you pick in sets keys 1 to 4 (up, right, down, left). Unpick one to change."
 
 
 func _toggle_fullscreen() -> void:

@@ -1,6 +1,8 @@
 extends Node
-## Headless movement tests. Each test builds a tiny arena, drives the wizard
-## with scripted input one physics tick at a time, and checks the outcome.
+## Headless movement and spell crafting tests. Movement tests build a tiny
+## arena, drive the wizard with scripted input one physics tick at a time, and
+## check the outcome. Spell tests check the spell table and feed the crafter
+## synthetic input events.
 ##
 ## Run from the repo root:
 ##   godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
@@ -30,6 +32,11 @@ func _ready() -> void:
 		test_blink_distance, test_blink_stops_at_wall, test_blink_recharge, test_blink_upward,
 		test_mantle, test_vault, test_step_up, test_slide, test_slide_downhill,
 		test_slide_jump_keeps_speed, test_crouch_under_ceiling, test_fuzz_no_escape,
+		test_spell_table, test_spell_codes_ignore_order, test_spell_every_kit_is_playable,
+		test_spell_number_code, test_spell_radial, test_spell_arrow_keys, test_spell_aimed_needs_target,
+		test_spell_crafter_resets, test_spell_bindings_follow_prototype, test_spell_request_reaches_player,
+		test_tether_pulls_to_anchor, test_tether_jump_release_keeps_speed, test_tether_out_of_range,
+		test_eclipse_step_to_floor, test_eclipse_step_onto_ledge, test_eclipse_step_never_inside_walls,
 	]
 	for t in tests:
 		_current = t.get_method()
@@ -569,3 +576,441 @@ func test_fuzz_no_escape() -> void:
 			break
 	check(not bad, "position or velocity became NaN/inf")
 	check(not escaped, "wizard escaped the room at %s" % player.global_position)
+
+
+# --- Spells: crafting ------------------------------------------------------------
+
+const FIRE := SpellBook.Element.FIRE
+const WATER := SpellBook.Element.WATER
+const AIR := SpellBook.Element.AIR
+const DARK := SpellBook.Element.DARK
+
+
+## A crafter with the kit Air, Fire, Water, Dark: keys 1-4 and up, right,
+## down, left in that order.
+func _crafter(scheme: SpellCrafter.Scheme) -> SpellCrafter:
+	var c := SpellCrafter.new()
+	c.kit = [AIR, FIRE, WATER, DARK]
+	c.scheme = scheme
+	c.radial_sensitivity = 0.1 # degrees per mouse count, independent of saved settings
+	world.add_child(c)
+	return c
+
+
+func _act(c: SpellCrafter, action: StringName, pressed := true) -> bool:
+	var e := InputEventAction.new()
+	e.action = action
+	e.pressed = pressed
+	return c.handle_input(e)
+
+
+func _keys(c: SpellCrafter, actions: Array[StringName]) -> void:
+	for a in actions:
+		_act(c, a)
+
+
+func _flick(c: SpellCrafter, v: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.relative = v
+	m.screen_relative = v
+	c.handle_input(m)
+
+
+func _id(spell: Dictionary) -> StringName:
+	return spell.get("id", &"")
+
+
+func test_spell_table() -> void:
+	var pure := 0
+	var pairs := 0
+	var seen := {}
+	var ids := {}
+	for spell: Dictionary in SpellBook.SPELLS:
+		var elements: Array = spell["elements"]
+		check(SpellBook.distinct(elements) == elements, "%s: list each element once, lowest first" % spell["name"])
+		check(not seen.has(str(elements)), "%s: another spell already uses %s" % [spell["name"], elements])
+		check(not ids.has(spell["id"]), "duplicate id %s" % spell["id"])
+		seen[str(elements)] = true
+		ids[spell["id"]] = true
+		if elements.size() == 1:
+			pure += 1
+		elif elements.size() == 2:
+			pairs += 1
+		else:
+			check(false, "%s: a spell has one or two elements" % spell["name"])
+	check(pure == SpellBook.ELEMENT_COUNT, "every element needs a pure spell, found %d" % pure)
+	check(pairs == 15, "every pair of elements needs a spell, found %d" % pairs)
+	check(SpellBook.is_built(SpellBook.by_id(Player.TETHER)) and SpellBook.is_built(SpellBook.by_id(Player.ECLIPSE)),
+		"the spells the player casts must be marked built")
+
+
+func test_spell_codes_ignore_order() -> void:
+	check(_id(SpellBook.spell_for([FIRE])) == &"fireball", "one press of Fire is Fireball")
+	check(_id(SpellBook.spell_for([FIRE, FIRE, FIRE])) == &"fireball", "repeats change nothing")
+	for code: Array in [[FIRE, AIR], [AIR, FIRE], [FIRE, AIR, AIR], [AIR, FIRE, FIRE]]:
+		check(_id(SpellBook.spell_for(code)) == &"blast_jump", "%s should make Blast Jump" % [code])
+	check(SpellBook.spell_for([FIRE, WATER, AIR]).is_empty(), "three different elements make nothing yet")
+	check(SpellBook.spell_for([]).is_empty(), "no presses make nothing")
+	var blast := SpellBook.spell_for([FIRE, AIR])
+	check(SpellBook.can_finish([FIRE, FIRE], blast), "Fire, Fire can still become Blast Jump")
+	check(not SpellBook.can_finish([FIRE, WATER], blast), "Fire, Water cannot become Blast Jump")
+
+
+## The promise docs/SPELLS.md makes: every kit of 4 makes 10 spells, at least
+## 2 of them active movement spells and at least 3 active attacks.
+func test_spell_every_kit_is_playable() -> void:
+	var kits := 0
+	for a in 6:
+		for b in range(a + 1, 6):
+			for c in range(b + 1, 6):
+				for d in range(c + 1, 6):
+					kits += 1
+					var kit := [a, b, c, d]
+					var spells := SpellBook.spells_for_kit(kit)
+					var moves := 0
+					var attacks := 0
+					for spell in spells:
+						if SpellBook.is_passive(spell):
+							continue
+						if spell["role"] == SpellBook.Role.MOVEMENT:
+							moves += 1
+						else:
+							attacks += 1
+					var names := ", ".join(kit.map(func(e: int) -> String: return SpellBook.ELEMENT_NAMES[e]))
+					check(spells.size() == 10, "%s makes %d spells, expected 10" % [names, spells.size()])
+					check(moves >= 2, "%s has %d active movement spells" % [names, moves])
+					check(attacks >= 3, "%s has %d active attacks" % [names, attacks])
+	check(kits == 15, "there should be 15 kits, counted %d" % kits)
+
+
+func test_spell_number_code() -> void:
+	var c := _crafter(SpellCrafter.Scheme.NUMBER_MENU)
+	var rec := {"created": [], "fizzles": 0}
+	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	c.fizzled.connect(func() -> void: rec["fizzles"] += 1)
+	check(not _act(c, &"rune_1"), "digits do nothing while the mix menu is closed")
+	check(not _act(c, &"spell_cast"), "left click does nothing while the mix menu is closed")
+	_act(c, &"spell_menu")
+	check(c.menu_open, "right click should open the mix menu")
+	_act(c, &"rune_2") # Fire
+	check(_id(c.preview()) == &"fireball", "one digit already makes the pure spell")
+	_act(c, &"rune_1") # and Air
+	check(_id(c.preview()) == &"blast_jump", "two digits make the pair spell, no third press needed")
+	_act(c, &"spell_cast")
+	check(rec["created"] == [&"blast_jump"], "left click should cast Blast Jump, got %s" % [rec["created"]])
+	check(not c.menu_open and c.code.is_empty(), "casting closes the menu and clears the code")
+	_act(c, &"spell_menu")
+	_keys(c, [&"rune_1", &"rune_2", &"rune_3"]) # Air, Fire, Water
+	check(c.preview().is_empty(), "three different elements make nothing")
+	_act(c, &"spell_cast")
+	check(rec["fizzles"] == 1 and c.code.is_empty(), "...and fizzle on the click")
+	check(c.menu_open, "a fizzle leaves the menu open to try again")
+	_keys(c, [&"rune_1", &"rune_3"]) # Air, Water: a passive
+	_act(c, &"spell_cast")
+	check(_id(c.passive) == &"slipstream", "a cast passive should take the passive slot")
+	_act(c, &"spell_menu")
+	_keys(c, [&"rune_4", &"rune_4", &"rune_4", &"rune_2"])
+	check(c.code == [1], "a fourth digit starts a new code, got %s" % [c.code])
+	_act(c, &"spell_menu")
+	check(not c.menu_open and c.code.is_empty(), "closing the menu drops the code")
+
+
+func test_spell_radial() -> void:
+	var c := _crafter(SpellCrafter.Scheme.RADIAL)
+	var rec := {"blocked": 0, "created": []}
+	c.pick_blocked.connect(func() -> void: rec["blocked"] += 1)
+	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	_act(c, &"spell_radial")
+	check(c.menu_open and c.look_locked(), "holding Tab should open the radial and hold the view still")
+	_flick(c, Vector2(80.0, 0.0)) # 8 degrees of turn: under the pick distance
+	check(c.code.is_empty(), "a small mouse move should not pick")
+	_flick(c, Vector2(80.0, 4.0))
+	check(c.code == [1], "moves add up: right picks slot 2 (Fire), code is %s" % [c.code])
+	check(c.radial_center.is_equal_approx(Vector2(SpellCrafter.RADIAL_LAYER_STEPS[0], 0.0)),
+		"the next wheel opens further out to the right, at %s" % c.radial_center)
+	_flick(c, Vector2(400.0, 0.0)) # the tail of the same flick
+	check(c.code == [1], "the end of a flick must not pick again, code is %s" % [c.code])
+	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
+	_flick(c, Vector2(0.0, -200.0)) # up: Air
+	check(c.code == [1, 0] and _id(c.preview()) == &"blast_jump", "right then up should make Blast Jump")
+	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
+	_flick(c, Vector2(0.0, 200.0)) # down: Water, which would make three different elements
+	check(rec["blocked"] == 1 and c.code.size() == 2, "a direction that makes nothing cannot be picked")
+	_act(c, &"spell_radial", false)
+	check(not c.menu_open and not c.look_locked(), "letting go of Tab closes the wheel and frees the view")
+	check(c.code == [1, 0], "...and keeps the code, so you can aim")
+	check(_act(c, &"spell_cast") and rec["created"] == [&"blast_jump"], "left click casts it")
+	_act(c, &"spell_radial")
+	_flick(c, Vector2(-200.0, 0.0)) # left: Dark
+	_act(c, &"spell_radial", false)
+	_act(c, &"spell_radial")
+	_act(c, &"spell_radial", false)
+	check(c.code.is_empty(), "a tap of Tab clears the code")
+	_act(c, &"spell_radial")
+	for slot_dir: Vector2 in [Vector2(0, -200), Vector2(0, -200), Vector2(200, 0)]:
+		_flick(c, slot_dir)
+		await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
+	check(c.code == [0, 0, 1] and not c.menu_open, "the third pick closes the wheel, code %s" % [c.code])
+
+
+func test_spell_arrow_keys() -> void:
+	var c := _crafter(SpellCrafter.Scheme.ARROWS)
+	check(not _act(c, &"rune_1"), "number keys do nothing in the arrow-key prototype")
+	check(not _act(c, &"spell_menu"), "right click does not open a menu in the arrow-key prototype")
+	check(not _act(c, &"spell_cast"), "left click with no code is left for the game")
+	_act(c, &"rune_down") # Water
+	check(_id(c.preview()) == &"tidal_wave", "down alone makes Tidal Wave")
+	_act(c, &"rune_left") # and Dark
+	check(_id(c.preview()) == &"undertow", "down, left makes Undertow")
+	check(_act(c, &"spell_cast") and c.code.is_empty(), "left click casts and clears the code")
+	_act(c, &"rune_up")
+	await _seconds(4.0)
+	check(c.code == [0], "the code waits for the click, so you can aim first")
+
+
+func test_spell_aimed_needs_target() -> void:
+	var c := _crafter(SpellCrafter.Scheme.ARROWS)
+	var rec := {"blocked": 0, "created": 0, "ok": false}
+	c.can_cast = func(_spell: Dictionary) -> bool: return rec["ok"]
+	c.cast_blocked.connect(func(_spell: Dictionary) -> void: rec["blocked"] += 1)
+	c.spell_created.connect(func(_spell: Dictionary) -> void: rec["created"] += 1)
+	_keys(c, [&"rune_up", &"rune_left"]) # Air, Dark
+	check(_id(c.preview()) == Player.TETHER, "up, left makes Void Tether")
+	_act(c, &"spell_cast")
+	check(rec["blocked"] == 1 and rec["created"] == 0, "with nothing to aim at, the click is refused")
+	check(c.code == [0, 3], "...and the code is kept, to aim and click again")
+	rec["ok"] = true
+	_act(c, &"spell_cast")
+	check(rec["created"] == 1 and c.code.is_empty(), "with a target it casts")
+
+
+func test_spell_crafter_resets() -> void:
+	var c := _crafter(SpellCrafter.Scheme.NUMBER_MENU)
+	_act(c, &"spell_menu")
+	_act(c, &"rune_1")
+	c.enabled = false
+	check(not c.menu_open and c.code.is_empty(), "pausing closes the menu and drops the code")
+	check(not _act(c, &"spell_menu"), "input is ignored while paused")
+	c.enabled = true
+	c.scheme = SpellCrafter.Scheme.ARROWS
+	_act(c, &"rune_up")
+	c.scheme = SpellCrafter.Scheme.RADIAL
+	check(c.code.is_empty() and not c.menu_open, "switching prototype starts clean")
+	c.scheme = SpellCrafter.Scheme.ARROWS
+	_act(c, &"rune_up")
+	c.kit = [FIRE, WATER, AIR, DARK]
+	check(c.code.is_empty(), "changing the kit drops the code, since the keys moved")
+
+
+func test_spell_bindings_follow_prototype() -> void:
+	var before := GameSettings.spell_input
+	# Set the field directly: set_value would save over the player's settings.
+	GameSettings.spell_input = SpellCrafter.Scheme.NUMBER_MENU
+	GameSettings.apply_spell_bindings()
+	check(not _bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "number code: right click must not blink")
+	check(_bound_key(&"move_forward", KEY_UP), "number code: the up arrow still moves you")
+	GameSettings.spell_input = SpellCrafter.Scheme.ARROWS
+	GameSettings.apply_spell_bindings()
+	check(_bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "arrow keys: right click blinks again")
+	check(not _bound_key(&"move_forward", KEY_UP), "arrow keys: the up arrow must not move you")
+	check(_bound_key(&"move_forward", KEY_W), "arrow keys: W still moves you")
+	GameSettings.spell_input = before
+	GameSettings.apply_spell_bindings()
+
+
+func _bound_mouse(action: StringName, button: MouseButton) -> bool:
+	for e in InputMap.action_get_events(action):
+		if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == button:
+			return true
+	return false
+
+
+func _bound_key(action: StringName, key: Key) -> bool:
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey and (e as InputEventKey).physical_keycode == key:
+			return true
+	return false
+
+
+# --- Spells that move you ----------------------------------------------------------
+
+## Look at a world point from the wizard's eye. Takes effect on the next tick.
+func _aim_at(point: Vector3) -> void:
+	var d := point - player.eye_position()
+	input.yaw = atan2(-d.x, -d.z)
+	input.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+
+
+## True if the wizard's body overlaps no level geometry.
+func _clear_of_walls() -> bool:
+	var h := Player.CROUCH_HEIGHT if player.crouched else Player.STAND_HEIGHT
+	var shape := CylinderShape3D.new()
+	shape.radius = Player.RADIUS - 0.04
+	shape.height = h - 0.06
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3.UP * (h * 0.5 + 0.02))
+	q.collision_mask = Player.WORLD_MASK
+	q.exclude = [player.get_rid()]
+	return player.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func test_spell_request_reaches_player() -> void:
+	# The path main.gd uses: the crafter calls request_spell, and the player
+	# casts it on its next tick.
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	player.input_provider = Callable() # sample "devices": none in a headless run
+	player.look_yaw = 0.0
+	player.look_pitch = atan2(-Player.STAND_EYE, 10.0) # the floor 10 m ahead
+	player.request_spell(Player.ECLIPSE)
+	await _tick(2)
+	near(player.global_position.z, -10.0, 0.3, "a requested spell is cast on the next tick")
+	player.request_spell(&"fireball")
+	await _tick(2)
+	near(player.global_position.z, -10.0, 0.3, "spells without movement logic leave the wizard alone")
+
+
+func test_tether_pulls_to_anchor() -> void:
+	_floor()
+	_box(Vector3(0, 6, -22), Vector3(12, 12, 2)) # 12 m wall, face at z = -21
+	_place(Vector3.ZERO)
+	await _settle()
+	_aim_at(Vector3(0, 8, -21))
+	await _tick()
+	var hit := player.grapple_target()
+	if not check(not hit.is_empty(), "a wall 21 m away should be in tether range"):
+		return
+	near((hit["position"] as Vector3).y, 8.0, 0.3, "anchor height")
+	var rec := {"ended": false}
+	player.grapple_ended.connect(func() -> void: rec["ended"] = true)
+	input.cast(Player.TETHER)
+	await _tick()
+	check(player.state == Player.State.GRAPPLE, "casting should start the grapple")
+	var closest := 99.0
+	var top_speed := 0.0
+	for i in roundi(2.2 / TICK):
+		await _tick()
+		closest = minf(closest, (player.global_position + Vector3.UP * 0.9).distance_to(player.grapple_anchor))
+		top_speed = maxf(top_speed, player.velocity.length())
+		if rec["ended"]:
+			break
+	check(rec["ended"], "the grapple should end by itself")
+	check(closest < s.tether_arrive_distance + 0.3, "should be reeled in to the anchor, got within %.2f m" % closest)
+	check(top_speed > s.tether_speed * 0.8, "should reach reeling speed, top %.1f m/s" % top_speed)
+	check(player.global_position.y > 5.0, "should end high up the wall, y = %.2f" % player.global_position.y)
+
+
+func test_tether_jump_release_keeps_speed() -> void:
+	_floor()
+	_box(Vector3(0, 6, -33), Vector3(12, 12, 2)) # face at z = -32
+	_place(Vector3.ZERO)
+	await _settle()
+	_aim_at(Vector3(0, 6, -32))
+	await _tick()
+	input.cast(Player.TETHER)
+	await _seconds(0.45)
+	if not check(player.state == Player.State.GRAPPLE, "should still be reeling in after 0.45 s"):
+		return
+	var speed := player.velocity.length()
+	check(speed > 15.0, "should be fast by now, %.1f m/s" % speed)
+	input.press(&"jump")
+	await _tick()
+	check(player.state == Player.State.AIR, "jump should let go")
+	check(player.velocity.length() > speed - 1.5, "letting go keeps the speed: %.1f -> %.1f" % [speed, player.velocity.length()])
+	check(player.velocity.y > 0.0, "letting go hops you up, vy %.2f" % player.velocity.y)
+	check(player.air_jumps_left == s.air_jumps, "the double jump should still be there after a tether")
+
+
+func test_tether_out_of_range() -> void:
+	_floor()
+	_box(Vector3(0, 6, -51), Vector3(12, 12, 2)) # face at z = -50, past the 35 m reach
+	_place(Vector3.ZERO)
+	await _settle()
+	_aim_at(Vector3(0, 4, -50))
+	await _tick()
+	check(player.grapple_target().is_empty(), "a wall 50 m away is out of range")
+	check(not player.can_cast_spell(Player.TETHER), "...so the tether can't be cast")
+	input.cast(Player.TETHER)
+	await _tick(2)
+	check(player.state == Player.State.GROUND, "casting with nothing in range does nothing")
+	input.pitch = deg_to_rad(-60.0) # the floor right in front of you
+	await _tick()
+	check(player.grapple_target().is_empty(), "the floor at your feet is not a target")
+
+
+func test_eclipse_step_to_floor() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	await _seconds(0.6)
+	var speed := hspeed()
+	_aim_at(player.global_position + Vector3(0, 0, -14)) # the floor 14 m ahead
+	await _tick()
+	var start := player.global_position
+	var rec := {"stepped": false}
+	player.eclipse_stepped.connect(func(_from: Vector3, _to: Vector3) -> void: rec["stepped"] = true)
+	input.cast(Player.ECLIPSE)
+	await _tick()
+	check(rec["stepped"], "eclipse_stepped should fire")
+	near(start.z - player.global_position.z, 14.0, 0.6, "teleport distance")
+	near(player.global_position.y, 0.0, 0.1, "should arrive standing on the floor")
+	near(hspeed(), speed, 0.5, "speed should carry through the teleport")
+
+
+func test_eclipse_step_onto_ledge() -> void:
+	_floor()
+	_box(Vector3(0, 1.5, -16), Vector3(6, 3, 8)) # 3 m block, face at z = -12
+	_box(Vector3(8, 4, -16), Vector3(6, 8, 8)) # 8 m block beside it
+	_place(Vector3.ZERO)
+	await _settle()
+	_aim_at(Vector3(0, 2.2, -12)) # 0.8 m under the top of the 3 m block
+	await _tick()
+	input.cast(Player.ECLIPSE)
+	await _tick(6)
+	near(player.global_position.y, 3.0, 0.1, "aiming just under the top should land you on it")
+	check(player.global_position.z < -12.2, "...on top, not in front, z = %.2f" % player.global_position.z)
+	_place(Vector3(8, 0, 0))
+	await _settle()
+	_aim_at(Vector3(8, 2.2, -12)) # the tall block's top is far above
+	await _tick()
+	input.cast(Player.ECLIPSE)
+	await _tick(6)
+	near(player.global_position.y, 0.0, 0.1, "a tall wall puts you on the floor in front of it")
+	check(player.global_position.z > -12.0 and player.global_position.z < -11.0, "...just in front, z = %.2f" % player.global_position.z)
+
+
+func test_eclipse_step_never_inside_walls() -> void:
+	# Random aims around a closed room full of boxes: every teleport must leave
+	# the body clear of the geometry and inside the room.
+	_floor()
+	_box(Vector3(0, 10, -20.5), Vector3(42, 20, 1))
+	_box(Vector3(0, 10, 20.5), Vector3(42, 20, 1))
+	_box(Vector3(-20.5, 10, 0), Vector3(1, 20, 42))
+	_box(Vector3(20.5, 10, 0), Vector3(1, 20, 42))
+	_box(Vector3(0, 20.5, 0), Vector3(42, 1, 42))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4321
+	for i in 18:
+		var size := Vector3(rng.randf_range(1, 6), rng.randf_range(0.3, 5), rng.randf_range(1, 6))
+		_box(Vector3(rng.randf_range(-15, 15), size.y * 0.5, rng.randf_range(-15, 15)), size)
+	_place(Vector3(0, 1, 18))
+	await _settle()
+	var steps := 0
+	for i in 80:
+		input.yaw = rng.randf_range(-PI, PI)
+		input.pitch = rng.randf_range(-0.7, 0.9)
+		await _tick()
+		if not player.can_cast_spell(Player.ECLIPSE):
+			continue
+		input.cast(Player.ECLIPSE)
+		await _tick()
+		steps += 1
+		var p := player.global_position
+		check(absf(p.x) < 20.0 and absf(p.z) < 20.0 and p.y > -0.1 and p.y < 20.0, "teleport %d left the room: %s" % [i, p])
+		check(_clear_of_walls(), "teleport %d ended inside geometry at %s" % [i, p])
+		await _tick(6)
+	check(steps > 40, "most random aims should find somewhere to land, got %d" % steps)

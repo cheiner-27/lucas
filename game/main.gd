@@ -1,6 +1,6 @@
 extends Node3D
-## Wires the playground together: player, time trial, screen effects, HUD,
-## tuning panel and pause menu. Also owns mouse capture.
+## Wires the playground together: player, time trial, spell crafting, screen
+## effects, HUD, tuning panel and pause menu. Also owns mouse capture.
 ##
 ## This node always processes so it can unpause; the gameplay nodes under it
 ## are set to pausable in main.tscn.
@@ -17,6 +17,10 @@ var fx: ScreenFx
 var tuning: TuningPanel
 var pause_menu: PauseMenu
 var audio: MovementAudio
+var crafter: SpellCrafter
+var spell_hud: SpellHud
+var spell_fx: SpellFx
+var spell_audio: SpellAudio
 
 ## Off for recordings and automated runs.
 var show_click_overlay := true
@@ -34,6 +38,7 @@ func _ready() -> void:
 	player.set_spawn(spawn.global_transform)
 	trial.kill_height = float(level.get_meta("kill_height", -24.0))
 	trial.restart()
+	_build_spells()
 	GameSettings.changed.connect(_apply_settings)
 	_apply_settings()
 	_build_ui()
@@ -44,6 +49,10 @@ func _ready() -> void:
 		audio.rig = rig
 		audio.trial = trial
 		add_child(audio)
+		spell_audio = SpellAudio.new()
+		spell_audio.crafter = crafter
+		spell_audio.player = player
+		add_child(spell_audio)
 	trial.checkpoint_respawn.connect(fx.flash)
 	trial.reset.connect(fx.flash)
 
@@ -64,6 +73,8 @@ func _process(_delta: float) -> void:
 	_was_captured = captured
 	_overlay.visible = show_click_overlay and not paused and not tuning.visible and not captured and not _gamepad_mode
 	player.input_enabled = not paused
+	crafter.enabled = not paused and not tuning.visible
+	player.look_enabled = not crafter.look_locked()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -88,11 +99,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.toggle_debug()
 	elif event.is_action_pressed(&"restart"):
 		trial.restart()
+	elif event.is_action_pressed(&"cycle_spell_input"):
+		GameSettings.cycle_spell_input()
+		spell_hud.show_toast("SPELL INPUT: %s" % SpellCrafter.SCHEME_NAMES[GameSettings.spell_input].to_upper(),
+			spell_hud.scheme_hint(), UiTheme.ACCENT, 2.4)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F4:
 		_time_scale_index = (_time_scale_index + 1) % TIME_SCALES.size()
 		Engine.time_scale = TIME_SCALES[_time_scale_index]
 		hud.set_time_scale_note(Engine.time_scale)
 	elif event is InputEventMouseButton and event.pressed and not tuning.visible:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			get_viewport().set_input_as_handled() # the click that captures is not a cast
 		_capture()
 
 
@@ -119,6 +136,30 @@ func _capture() -> void:
 
 func _apply_settings() -> void:
 	player.sprint_mode = GameSettings.sprint_mode as Player.SprintMode
+	crafter.scheme = GameSettings.spell_input
+	crafter.kit = GameSettings.spell_kit
+
+
+func _build_spells() -> void:
+	crafter = SpellCrafter.new()
+	crafter.process_mode = Node.PROCESS_MODE_PAUSABLE
+	# Aimed spells only cast with something in range; the player knows.
+	crafter.can_cast = func(spell: Dictionary) -> bool: return player.can_cast_spell(spell["id"])
+	add_child(crafter)
+	spell_fx = SpellFx.new()
+	spell_fx.process_mode = Node.PROCESS_MODE_PAUSABLE
+	spell_fx.player = player
+	spell_fx.rig = rig
+	spell_fx.crafter = crafter
+	spell_fx.staff = rig.camera.get_node("Viewmodel") as Viewmodel
+	add_child(spell_fx)
+	crafter.spell_created.connect(spell_fx.on_spell_created)
+	# The player carries out spells with movement logic on its next tick.
+	crafter.spell_created.connect(func(spell: Dictionary) -> void: player.request_spell(spell["id"]))
+	# Also refreshed every frame in _process; this covers mouse motion that
+	# arrives in the same frame the radial opens.
+	crafter.menu_toggled.connect(func(_open: bool) -> void: player.look_enabled = not crafter.look_locked())
+	(rig.camera.get_node("Viewmodel") as Viewmodel).crafter = crafter
 
 
 func _build_ui() -> void:
@@ -139,6 +180,10 @@ func _build_ui() -> void:
 	hud.trial = trial
 	hud.rig = rig
 	ui.add_child(hud)
+
+	spell_hud = SpellHud.new()
+	spell_hud.crafter = crafter
+	ui.add_child(spell_hud)
 
 	tuning = TuningPanel.new()
 	tuning.visible = false
@@ -174,7 +219,7 @@ func _build_overlay() -> Control:
 	_overlay_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_overlay_title)
 	var slide_key := "C" if OS.has_feature("web") else "Ctrl"
-	var sub := UiTheme.label("WASD move   Space jump   Shift sprint   %s slide   E blink\nEsc pause   F1 tune movement   H help" % slide_key, 20, UiTheme.TEXT, 7)
+	var sub := UiTheme.label("WASD move   Space jump   Shift sprint   %s slide   E blink\nSpells: see bottom left   F2 spell input   Esc pause and spell kit   F1 tune movement   H help" % slide_key, 20, UiTheme.TEXT, 7)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	o.gui_input.connect(func(e: InputEvent) -> void:

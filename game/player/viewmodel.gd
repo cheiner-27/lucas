@@ -4,7 +4,8 @@ extends Node3D
 ##
 ## Built from primitives so the prototype has no art dependencies. It lags
 ## behind mouse look (sway), bobs with your steps and strikes a pose for each
-## movement state. The motes orbiting the crystal are your blink charges.
+## movement state. The motes orbiting the crystal are your blink charges, and
+## the crystal takes the color of the spell your code would cast.
 ##
 ## The whole model is scaled down and held very close to the camera. It looks
 ## normal size, but stays inside the player's collision capsule, so it can
@@ -17,7 +18,18 @@ const MODEL_SCALE := 0.27
 const REST_POSITION := Vector3(0.19, -0.215, -0.28)
 const REST_ROTATION := Vector3(0.1, 0.2, -0.05)
 const CRYSTAL_HEIGHT := 0.86
+const CRYSTAL_GLOW := Color("49dcff")
+const CRYSTAL_BODY := Color("9ff8ff")
 
+## Optional: set by main so the crystal shows the spell being crafted.
+var crafter: SpellCrafter:
+	set(value):
+		crafter = value
+		crafter.spell_created.connect(func(_spell: Dictionary) -> void:
+			_flash = 1.0
+			_cast_kick = 1.0)
+
+var _cast_kick := 0.0
 var _sway := Vector2.ZERO
 var _pose_position := Vector3.ZERO
 var _pose_rotation := Vector3.ZERO
@@ -75,21 +87,46 @@ func _process(delta: float) -> void:
 		Player.State.MANTLE:
 			pose_position = Vector3(0.0, -0.09, 0.02)
 			pose_rotation = Vector3(0.4, 0.0, 0.0)
+		Player.State.GRAPPLE:
+			# Held out toward the anchor, the tether running from the crystal.
+			pose_position = Vector3(-0.04, 0.05, -0.05)
+			pose_rotation = Vector3(-0.75, -0.15, 0.1)
 	_pose_position = _pose_position.lerp(pose_position, 1.0 - exp(-11.0 * delta))
 	_pose_rotation = _pose_rotation.lerp(pose_rotation, 1.0 - exp(-11.0 * delta))
 
 	var bob := Vector3(sin(rig.bob_phase) * 0.009, -absf(sin(rig.bob_phase)) * 0.012, 0.0) * rig.bob_weight * GameSettings.head_bob
 	var dip_lag := Vector3(0.0, rig.dip * 0.25, 0.0)
-	position = REST_POSITION + _pose_position + bob + dip_lag + Vector3(_sway.x, _sway.y, 0.0) * 0.08
-	rotation = REST_ROTATION + _pose_rotation + Vector3(_sway.y, _sway.x, _sway.x * 0.5)
+	# Casting thrusts the staff forward, then it eases back.
+	_cast_kick = maxf(_cast_kick - delta * 5.0, 0.0)
+	var kick := _cast_kick * _cast_kick
+	position = REST_POSITION + _pose_position + bob + dip_lag + Vector3(_sway.x, _sway.y, 0.0) * 0.08 + Vector3(-0.02, 0.015, -0.07) * kick
+	rotation = REST_ROTATION + _pose_rotation + Vector3(_sway.y, _sway.x, _sway.x * 0.5) + Vector3(-0.55, 0.0, 0.0) * kick
 
 	_update_crystal(delta)
+
+
+## The crystal's position in the world: where spells leave the staff.
+func crystal_position() -> Vector3:
+	return _staff.to_global(Vector3(0.0, CRYSTAL_HEIGHT, 0.0))
 
 
 func _update_crystal(delta: float) -> void:
 	_flash = maxf(_flash - delta * 3.0, 0.0)
 	var max_charges := player.settings.blink_charges
-	_crystal_material.emission_energy_multiplier = 2.2 + sin(_time * 3.0) * 0.4 + _flash * 6.0
+	var glow := 2.2 + sin(_time * 3.0) * 0.4 + _flash * 6.0
+	var tint := CRYSTAL_GLOW
+	var body := CRYSTAL_BODY
+	var ready_spell := crafter.preview() if crafter else {}
+	if not ready_spell.is_empty():
+		# A dimmer, faster pulse, so the spell's color shows instead of
+		# washing out to white.
+		tint = SpellBook.color_of(ready_spell)
+		body = tint.lightened(0.2)
+		glow = 1.3 + sin(_time * 9.0) * 0.45 + _flash * 6.0
+	var follow := 1.0 - exp(-12.0 * delta)
+	_crystal_material.emission = _crystal_material.emission.lerp(tint, follow)
+	_crystal_material.albedo_color = _crystal_material.albedo_color.lerp(body, follow)
+	_crystal_material.emission_energy_multiplier = glow
 	for i in _motes.size():
 		var mote := _motes[i]
 		mote.visible = i < max_charges
@@ -107,9 +144,9 @@ func _build_staff() -> void:
 	gold.rim_enabled = true
 	gold.rim = 0.5
 	var wrap := _toon_material(Color("3a2a4a"))
-	_crystal_material = _toon_material(Color("9ff8ff"))
+	_crystal_material = _toon_material(CRYSTAL_BODY)
 	_crystal_material.emission_enabled = true
-	_crystal_material.emission = Color("49dcff")
+	_crystal_material.emission = CRYSTAL_GLOW
 
 	var shaft := CylinderMesh.new()
 	shaft.top_radius = 0.026
