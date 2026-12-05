@@ -152,6 +152,10 @@ var _burrow_to := Vector3.ZERO
 var _burrow_t := 0.0
 var _burrow_speed := 0.0
 var _slide_boost_cooldown := 0.0
+## Horizontal speed at the last landing, and how much longer a slide started
+## now still counts as a landing slide.
+var _land_speed := 0.0
+var _land_left := 0.0
 var _mantle_from := Vector3.ZERO
 var _mantle_to := Vector3.ZERO
 var _mantle_t := 0.0
@@ -337,6 +341,7 @@ func _tick_timers(delta: float) -> void:
 	_wall_coyote = maxf(_wall_coyote - delta, 0.0)
 	_blink_cooldown = maxf(_blink_cooldown - delta, 0.0)
 	_slide_boost_cooldown = maxf(_slide_boost_cooldown - delta, 0.0)
+	_land_left = maxf(_land_left - delta, 0.0)
 	_bump_left = maxf(_bump_left - delta, 0.0)
 	var max_charges := float(max_blink_charges())
 	if blink_charges < max_charges:
@@ -370,7 +375,7 @@ func _tick_ground(delta: float) -> void:
 	_has_blocked_wall = false
 	var f := last_frame
 	if f.crouch_held:
-		if f.crouch_pressed and horizontal_velocity().length() >= settings.slide_start_speed:
+		if f.crouch_pressed and _slide_entry_speed() >= settings.slide_start_speed:
 			_start_slide()
 			_tick_slide(delta)
 			return
@@ -580,6 +585,8 @@ func _land(impact_speed: float) -> void:
 	_wall_coyote = 0.0
 	if state_time > 0.06 or impact_speed > 2.0:
 		landed.emit(impact_speed)
+	_land_speed = horizontal_velocity().length()
+	_land_left = settings.slide_land_window
 	if last_frame.crouch_held and horizontal_velocity().length() >= settings.slide_start_speed:
 		_start_slide()
 		return
@@ -769,16 +776,27 @@ func _height_above_ground(max_dist: float = 4.0) -> float:
 
 func _start_slide() -> void:
 	var h := horizontal_velocity()
-	var speed := h.length()
-	var dir := h / speed if speed > 0.1 else forward_dir()
-	# Slipstream: the boost has no cooldown.
-	if _slide_boost_cooldown <= 0.0 or passive == SLIPSTREAM:
+	var current := h.length()
+	var dir := h / current if current > 0.1 else forward_dir()
+	var speed := _slide_entry_speed()
+	# The boost comes once per cooldown, but always on a landing slide (so
+	# slide-hop chains keep it) and always with Slipstream.
+	if _land_left > 0.0 or _slide_boost_cooldown <= 0.0 or passive == SLIPSTREAM:
 		speed = minf(speed + settings.slide_boost, maxf(speed, settings.slide_boost_max_speed))
 		_slide_boost_cooldown = settings.slide_boost_cooldown
+	_land_left = 0.0
 	_set_hvel(dir * speed)
 	_set_crouched(true)
 	_change_state(State.SLIDE)
 	slide_started.emit()
+
+
+## The speed a slide started now begins at, before its boost: your speed, or
+## within slide_land_window of landing the speed you landed with, if that was
+## more.
+func _slide_entry_speed() -> float:
+	var speed := horizontal_velocity().length()
+	return maxf(speed, _land_speed) if _land_left > 0.0 else speed
 
 
 func _tick_slide(delta: float) -> void:
@@ -798,8 +816,10 @@ func _tick_slide(delta: float) -> void:
 	var n := get_floor_normal() if is_on_floor() else Vector3.UP
 	var downhill := Vector3.DOWN - n * Vector3.DOWN.dot(n)
 	h += Vector3(downhill.x, 0.0, downhill.z) * settings.gravity * settings.slide_slope_gravity * delta
-	# Slipstream: no friction on flat ground, so the slide keeps its speed.
-	if not (passive == SLIPSTREAM and n.y > 0.98):
+	# No friction while the slide is new (slide_glide_time), nor ever on flat
+	# ground with Slipstream.
+	var gliding := state_time < settings.slide_glide_time or (passive == SLIPSTREAM and n.y > 0.98)
+	if not gliding:
 		h = h.move_toward(Vector3.ZERO, settings.slide_friction * delta)
 	var wish := _wish_dir()
 	if wish.length() > 0.1 and h.length() > 0.5 and h.dot(wish) > 0.0:
@@ -1525,6 +1545,7 @@ func teleport(xf: Transform3D) -> void:
 	_slamming = false
 	_diving = false
 	_bump_left = 0.0
+	_land_left = 0.0
 	jet_left = 0.0
 	untouchable = false
 	collision_layer = 2

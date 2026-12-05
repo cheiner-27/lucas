@@ -95,7 +95,7 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 
 ## Tests
 
-`tests/test_runner.gd` has 34 spell tests and 7 swarm tests alongside the 27 movement tests.
+`tests/test_runner.gd` has 34 spell tests and 7 swarm tests alongside the 30 movement tests.
 
 - **Crafting:** the table has one pure spell per element and one spell per pair; codes ignore order and repeats; every one of the 15 kits keeps the balance promise above.
 - **In hand and cooldowns:** a cast spell stays in hand and recasts with a click, a click during its cooldown is refused, a passive doesn't replace it, a new code swaps it, and a kit that can no longer make it drops it.

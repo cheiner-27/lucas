@@ -35,7 +35,9 @@ func _ready() -> void:
 		test_blink_distance, test_blink_stops_at_wall, test_blink_recharge, test_blink_upward,
 		test_mantle, test_vault, test_mantle_pays_for_the_climb, test_mantle_after_wall_bump,
 		test_step_up, test_slide, test_slide_downhill,
-		test_slide_jump_keeps_speed, test_crouch_under_ceiling, test_fuzz_no_escape,
+		test_slide_jump_keeps_speed, test_slide_glides_before_friction,
+		test_landing_slide_keeps_speed, test_landing_slide_is_boosted,
+		test_crouch_under_ceiling, test_fuzz_no_escape,
 		test_spell_table, test_spell_codes_ignore_order, test_spell_every_kit_is_playable,
 		test_spell_number_code, test_spell_radial, test_spell_arrow_keys, test_spell_aimed_needs_target,
 		test_spell_crafter_resets, test_spell_bindings_follow_prototype, test_spell_request_reaches_player,
@@ -631,7 +633,8 @@ func test_slide() -> void:
 	check(player.state == Player.State.SLIDE, "crouch while sprinting should slide")
 	check(player.crouched, "sliding should lower the capsule")
 	near(hspeed(), minf(s.sprint_speed + s.slide_boost, s.slide_boost_max_speed), 0.3, "slide boost speed")
-	await _seconds(3.0)
+	# It glides without friction first, then friction slows it to the end speed.
+	await _seconds(s.slide_glide_time + (hspeed() - s.slide_end_speed) / s.slide_friction + 0.3)
 	check(player.state == Player.State.GROUND, "slide should end on flat ground")
 	input.crouch = false
 	await _tick(4)
@@ -669,6 +672,72 @@ func test_slide_jump_keeps_speed() -> void:
 	await _tick(2)
 	check(player.state == Player.State.AIR, "slide jump should leave the ground")
 	check(hspeed() > slide_speed - 0.3, "slide jump should keep slide speed: %.2f -> %.2f" % [slide_speed, hspeed()])
+
+
+## No friction for slide_glide_time after a slide starts, then it slows as usual.
+func test_slide_glides_before_friction() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	await _seconds(0.5)
+	input.crouch = true
+	await _tick(2)
+	var start := hspeed()
+	await _seconds(s.slide_glide_time - 0.1)
+	check(player.state == Player.State.SLIDE, "should still be sliding")
+	near(hspeed(), start, 0.05, "speed through the glide")
+	await _seconds(0.5) # about 0.4 s of friction
+	near(hspeed(), start - s.slide_friction * 0.4, 0.2, "speed once friction starts")
+
+
+## Crouch within slide_land_window of landing and the slide starts from the
+## speed you landed with, not what the ground has bled off since.
+func test_landing_slide_keeps_speed() -> void:
+	_floor()
+	_place(Vector3(0, 1.5, 0))
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	player.velocity = Vector3(0, 0, -18.0) # flying in fast, above the boost's cap
+	for i in 120:
+		await _tick()
+		if player.state == Player.State.GROUND:
+			break
+	var landed := hspeed()
+	await _seconds(s.slide_land_window * 0.6)
+	var before := hspeed()
+	input.crouch = true
+	await _tick()
+	check(player.state == Player.State.SLIDE, "crouching just after landing should slide")
+	check(before < landed - 0.4, "the ground should have bled speed first: %.2f -> %.2f" % [landed, before])
+	near(hspeed(), landed, 0.1, "the slide should start from the landing speed")
+
+
+## A landing slide gets the boost even inside the boost's cooldown, so
+## slide-hop chains keep getting it.
+func test_landing_slide_is_boosted() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	input.move = Vector2(0, 1) # run, not sprint, so the boost has room under its cap
+	await _seconds(0.5)
+	input.crouch = true # slide: boosted, and the boost's cooldown starts
+	await _tick(2)
+	var sliding := hspeed()
+	input.press(&"jump") # crouch stays held, so the landing slides again
+	var air := 0
+	var landed := -1.0
+	for i in 120:
+		await _tick()
+		air += 1
+		if i > 2 and player.state == Player.State.SLIDE:
+			landed = hspeed()
+			break
+	if not check(landed > 0.0, "holding crouch through a slide jump should slide on landing"):
+		return
+	check(air * TICK < s.slide_boost_cooldown, "the landing should come inside the boost's cooldown, after %.2f s" % (air * TICK))
+	near(landed, minf(sliding + s.slide_boost, maxf(sliding, s.slide_boost_max_speed)), 0.2, "the landing slide should be boosted")
 
 
 func test_crouch_under_ceiling() -> void:

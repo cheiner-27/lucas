@@ -16,7 +16,7 @@ Controls, every move, tuning and tests: [docs/MOVEMENT.md](docs/MOVEMENT.md). Sp
 
 ```sh
 godot --headless --path game --import                                       # once per fresh clone (the editor does this for you)
-godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 68 movement, spell and swarm tests
+godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 71 movement, spell and swarm tests
 godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn    # a bot runs the whole course
 godot --headless --path game --fixed-fps 120 res://tests/swarm_bench.tscn   # what 100 to 2000 enemies cost
 ```

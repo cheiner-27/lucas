@@ -42,7 +42,7 @@ Numbers are the defaults in `game/player/movement_default.tres`.
 | Jump | 1.4 m high. Falling uses 1.3x gravity for a snappier arc. You can still jump 0.12 s after leaving a ledge (coyote time), and a jump pressed up to 0.13 s before landing fires on landing (jump buffer). | `jump_height`, `fall_gravity_multiplier`, `coyote_time`, `jump_buffer_time` |
 | Double jump | 1.2 m. It redirects your momentum toward your input (85%), at 10 m/s at least, so it doubles as an air dodge. The camera does not kick on it. | `double_jump_height`, `double_jump_redirect`, `double_jump_speed`, `air_jumps` |
 | Air strafing | Source-style, as in Half-Life 2 or Counter-Strike: only the part of your velocity along your input is pushed, and only up to 0.57 m/s. Holding W adds nothing once you are moving. Hold A or D and turn the mouse the same way, and every tick adds speed at right angles to your motion, so you curve and speed up; hop on each landing (the jump buffer makes that easy) to keep it. There is no speed cap. Raise the cap for more direct air control. | `air_strafe_accel`, `air_strafe_cap` |
-| Slide | Crouch above 6.5 m/s. You get a 3.5 m/s boost (once per 0.9 s, capped at 15.5 m/s). Slopes pull you at 1.6x gravity, so downhill slides build real speed. Jumping out keeps it. | `slide_boost`, `slide_friction`, `slide_slope_gravity` |
+| Slide | Crouch above 6.5 m/s. You get a 3.5 m/s boost (once per 0.9 s, capped at 15.5 m/s), and for the first 0.75 s there is no friction. Slopes pull you at 1.6x gravity, so downhill slides build real speed. Jumping out keeps it. Crouch while landing, or within 0.2 s after, and the slide starts from the speed you landed with and always gets the boost, so slide hops keep their speed. | `slide_boost`, `slide_friction`, `slide_glide_time`, `slide_land_window`, `slide_slope_gravity` |
 | Wall run | Jump at a wall marked with glowing runes and hold forward. You run at 13 m/s for up to 1.7 s on a flat-then-sagging arc. A wall jump pushes 7 m/s off the wall and 8 m/s up, bent halfway toward where you look. You cannot re-run the wall you just left until you touch the ground or another wall. | `wallrun_speed`, `wallrun_duration`, `walljump_push`, `walljump_look_influence` |
 | Blink | A 9 m dash over 0.12 s. Two charges, 1.8 s to refill each. You leave it at 15 m/s or your previous speed, whichever is faster. Look up to 40° to blink onto ledges; it stops at walls. | `blink_distance`, `blink_charges`, `blink_recharge_time`, `blink_exit_speed` |
 | Mantle and vault | Jump at a ledge up to 2.4 m above your feet while holding forward to climb it. Ledges up to 1.25 m are vaulted just by running into them, and curbs up to 0.45 m are stepped over without breaking stride. The climb is paid for out of your speed: the potential energy of the height you mount comes off your kinetic energy. Rising speed pays first, since your jump would carry you up that far anyway; what it can't cover comes off your forward speed, and a mantle never adds speed: speed out² = speed in² - (2 × gravity × height - rising speed²). From a sprint (12 m/s), jumping into a ledge leaves about 11.7 m/s at 1.5 m, 10.6 at 2 m and 9.6 at 2.4 m; double jump into a tall one to keep more. Vaulting without a jump, or grabbing the ledge on the way down after jumping too early, costs more: a 1 m vault leaves about 9.8 m/s. If a wall stopped you in the last 0.35 s, the mantle uses your speed from before the bump. | `mantle_max_height`, `vault_max_height`, `step_height`, `mantle_climb_cost` |
@@ -69,14 +69,14 @@ After a tuning change, run the course test below to check the time trial is stil
 
 Nine rings, in order: START, SLIDE, WALL RUN, CANYON, MANTLE, PILLARS, BLINK, TOWER, FINISH. The HUD shows splits against your best run, which is saved to `user://records.cfg`. Fall off the island and you respawn at the last ring you passed. The portal past the finish takes you back to the start; R restarts at any time.
 
-The demo bot finishes in **24.08 s**.
+The demo bot finishes in **23.48 s**.
 
 ## Tests
 
 From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
-# 68 tests: 27 movement tests in tiny generated arenas, driven by scripted
+# 71 tests: 30 movement tests in tiny generated arenas, driven by scripted
 # input, then 34 spell tests and 7 swarm tests (see SPELLS.md)
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall
@@ -85,7 +85,7 @@ godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --o
 godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn
 ```
 
-The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, holding forward in the air adding nothing, air strafing building speed, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, mantles paying for the climb (matching the energy rule: jumping into the ledge keeps most of the speed, grabbing it on the way down costs more), a mantle after a wall bump keeping the speed from before it, step-up, slide, downhill slide, slide jump, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
+The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, holding forward in the air adding nothing, air strafing building speed, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, mantles paying for the climb (matching the energy rule: jumping into the ledge keeps most of the speed, grabbing it on the way down costs more), a mantle after a wall bump keeping the speed from before it, step-up, slide, downhill slide, slide jump, slides gliding without friction at first, landing slides keeping the landing speed and getting the boost inside its cooldown, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
 
 The bot (`tools/demo_bot.gd`) plays through the same `InputFrame` path as the keyboard. Its route is plain GDScript: steer at a point, `await until(condition)`, press a button.
 

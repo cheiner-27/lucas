@@ -57,6 +57,13 @@ extends Resource
 @export_range(5.0, 30.0, 0.5, "suffix:m/s") var slide_boost_max_speed := 15.5
 @export_range(0.0, 5.0, 0.05, "suffix:s") var slide_boost_cooldown := 0.9
 @export_range(0.0, 40.0, 0.5, "suffix:m/s²") var slide_friction := 5.0
+## For this long after a slide starts there is no friction, so it carries
+## its full speed, boost included, before slowing down.
+@export_range(0.0, 3.0, 0.05, "suffix:s") var slide_glide_time := 0.75
+## Crouch this soon after landing and the slide starts from the speed you
+## landed with (what the ground bled off meanwhile comes back) and gets the
+## boost even inside its cooldown, so slide-hop chains keep it.
+@export_range(0.0, 0.5, 0.01, "suffix:s") var slide_land_window := 0.2
 ## How strongly slopes pull you along while sliding (1 = real gravity).
 ## Above 1 so downhill slides feel like a real speed boost.
 @export_range(0.0, 3.0, 0.05) var slide_slope_gravity := 1.6
