@@ -49,7 +49,8 @@ extends Resource
 @export_range(0.0, 5.0, 0.05, "suffix:s") var slide_boost_cooldown := 0.9
 @export_range(0.0, 40.0, 0.5, "suffix:m/s²") var slide_friction := 5.0
 ## How strongly slopes pull you along while sliding (1 = real gravity).
-@export_range(0.0, 3.0, 0.05) var slide_slope_gravity := 1.0
+## Above 1 so downhill slides feel like a real speed boost.
+@export_range(0.0, 3.0, 0.05) var slide_slope_gravity := 1.6
 @export_range(0.0, 20.0, 0.1) var slide_steer := 2.5
 @export_range(5.0, 50.0, 0.5, "suffix:m/s") var slide_max_speed := 28.0
 @export_range(0.5, 10.0, 0.1, "suffix:m/s") var slide_end_speed := 4.5

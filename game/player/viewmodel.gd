@@ -13,8 +13,8 @@ extends Node3D
 @export var player: Player
 @export var rig: CameraRig
 
-const MODEL_SCALE := 0.3
-const REST_POSITION := Vector3(0.155, -0.2, -0.27)
+const MODEL_SCALE := 0.27
+const REST_POSITION := Vector3(0.19, -0.215, -0.28)
 const REST_ROTATION := Vector3(0.1, 0.2, -0.05)
 const CRYSTAL_HEIGHT := 0.86
 
@@ -34,7 +34,7 @@ var _staff := Node3D.new()
 
 func _ready() -> void:
 	scale = Vector3.ONE * MODEL_SCALE
-	_staff.rotation = Vector3(deg_to_rad(-28.0), 0.0, deg_to_rad(14.0))
+	_staff.rotation = Vector3(deg_to_rad(-28.0), 0.0, deg_to_rad(9.0))
 	add_child(_staff)
 	_build_staff()
 	_last_yaw = player.look_yaw
@@ -58,8 +58,8 @@ func _process(delta: float) -> void:
 	match player.state:
 		Player.State.GROUND:
 			if player.sprinting:
-				pose_position = Vector3(-0.015, -0.03, 0.03)
-				pose_rotation = Vector3(-0.45, 0.3, 0.35)
+				pose_position = Vector3(-0.01, -0.035, 0.03)
+				pose_rotation = Vector3(-0.4, 0.25, 0.18)
 		Player.State.AIR:
 			pose_position = Vector3(0.0, 0.012, 0.0)
 			pose_rotation = Vector3(0.12, 0.0, 0.0)

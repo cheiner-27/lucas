@@ -1,0 +1,162 @@
+extends Node3D
+## Wires the playground together: player, time trial, screen effects, HUD,
+## tuning panel and pause menu. Also owns mouse capture.
+##
+## This node always processes so it can unpause; the gameplay nodes under it
+## are set to pausable in main.tscn.
+
+const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25]
+
+@onready var player: Player = $Player
+@onready var trial: TimeTrial = $TimeTrial
+@onready var level: Node3D = $Playground
+@onready var rig: CameraRig = $Player/CameraRig
+
+var hud: Hud
+var fx: ScreenFx
+var tuning: TuningPanel
+var pause_menu: PauseMenu
+var audio: MovementAudio
+
+## Off for recordings and automated runs.
+var show_click_overlay := true
+
+var _overlay: Control
+var _overlay_title: Label
+var _gamepad_mode := false
+var _time_scale_index := 0
+
+
+func _ready() -> void:
+	var spawn := level.get_node("Spawn") as Marker3D
+	player.set_spawn(spawn.global_transform)
+	trial.kill_height = float(level.get_meta("kill_height", -24.0))
+	trial.restart()
+	GameSettings.changed.connect(_apply_settings)
+	_apply_settings()
+	_build_ui()
+	# No sound device in headless runs (tests, CI): skip the synth entirely.
+	if DisplayServer.get_name() != "headless":
+		audio = MovementAudio.new()
+		audio.player = player
+		audio.rig = rig
+		audio.trial = trial
+		add_child(audio)
+	trial.checkpoint_respawn.connect(fx.flash)
+	trial.reset.connect(fx.flash)
+
+
+func _process(_delta: float) -> void:
+	var paused := get_tree().paused
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if (paused or tuning.visible) and captured:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_overlay.visible = show_click_overlay and not paused and not tuning.visible and not captured and not _gamepad_mode
+	player.input_enabled = not paused
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		_gamepad_mode = true
+	if event.is_action_pressed(&"pause"):
+		_set_paused(not get_tree().paused)
+		get_viewport().set_input_as_handled()
+		return
+	if get_tree().paused:
+		return
+	if event.is_action_pressed(&"toggle_tuning"):
+		tuning.visible = not tuning.visible
+		if not tuning.visible:
+			_capture()
+	elif event.is_action_pressed(&"toggle_help"):
+		hud.toggle_help()
+	elif event.is_action_pressed(&"toggle_debug"):
+		hud.toggle_debug()
+	elif event.is_action_pressed(&"restart"):
+		trial.restart()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F4:
+		_time_scale_index = (_time_scale_index + 1) % TIME_SCALES.size()
+		Engine.time_scale = TIME_SCALES[_time_scale_index]
+		hud.set_time_scale_note(Engine.time_scale)
+	elif event is InputEventMouseButton and event.pressed and not tuning.visible:
+		_capture()
+
+
+func _set_paused(paused: bool) -> void:
+	get_tree().paused = paused
+	pause_menu.visible = paused
+	if paused:
+		tuning.visible = false
+	else:
+		_capture()
+
+
+func _capture() -> void:
+	_gamepad_mode = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _apply_settings() -> void:
+	player.sprint_mode = GameSettings.sprint_mode as Player.SprintMode
+
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var ui := Control.new()
+	ui.theme = UiTheme.make()
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(ui)
+
+	fx = ScreenFx.new()
+	fx.rig = rig
+	ui.add_child(fx)
+
+	hud = Hud.new()
+	hud.player = player
+	hud.trial = trial
+	hud.rig = rig
+	ui.add_child(hud)
+
+	tuning = TuningPanel.new()
+	tuning.visible = false
+	ui.add_child(tuning)
+	tuning.setup(player.settings)
+
+	pause_menu = PauseMenu.new()
+	pause_menu.visible = false
+	ui.add_child(pause_menu)
+	pause_menu.resume_requested.connect(func() -> void: _set_paused(false))
+	pause_menu.restart_requested.connect(func() -> void:
+		_set_paused(false)
+		trial.restart())
+	pause_menu.clear_best_requested.connect(trial.clear_records)
+
+	_overlay = _build_overlay()
+	ui.add_child(_overlay)
+
+
+## "Click to play": browsers only allow mouse capture from a click.
+func _build_overlay() -> Control:
+	var o := ColorRect.new()
+	o.color = Color(0.04, 0.02, 0.1, 0.4)
+	o.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	o.mouse_filter = Control.MOUSE_FILTER_STOP
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	o.add_child(box)
+	_overlay_title = UiTheme.label("CLICK TO PLAY", 48, UiTheme.ACCENT, 12)
+	_overlay_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_overlay_title)
+	var sub := UiTheme.label("WASD move   Space jump   Shift sprint   Ctrl slide   E blink\nEsc pause   F1 tune movement   H help", 20, UiTheme.TEXT, 7)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	o.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_capture()
+			o.accept_event())
+	return o
