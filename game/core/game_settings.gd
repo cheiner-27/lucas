@@ -22,6 +22,17 @@ var gamepad_look_speed := 220.0
 
 func _ready() -> void:
 	load_settings()
+	if OS.has_feature("web"):
+		# Ctrl+W closes the browser tab and the page cannot stop it, so on the
+		# web the slide lives on C only.
+		for e: InputEvent in InputMap.action_get_events(&"crouch"):
+			if e is InputEventKey and (e as InputEventKey).physical_keycode == KEY_CTRL:
+				InputMap.action_erase_event(&"crouch", e)
+
+
+## Key names for the crouch/slide action as this build binds them.
+static func crouch_keys() -> String:
+	return "C" if OS.has_feature("web") else "Ctrl / C"
 
 
 func set_value(key: String, value: Variant) -> void:

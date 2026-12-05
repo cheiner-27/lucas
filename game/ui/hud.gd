@@ -312,7 +312,8 @@ func _build_help() -> PanelContainer:
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 3)
 	for row: Array in HELP_ROWS:
-		grid.add_child(UiTheme.label(row[0], 15, UiTheme.ACCENT))
+		var keys: String = GameSettings.crouch_keys() if row[0] == "Ctrl / C" else row[0]
+		grid.add_child(UiTheme.label(keys, 15, UiTheme.ACCENT))
 		grid.add_child(UiTheme.label(row[1], 15, UiTheme.TEXT))
 	panel.add_child(grid)
 	return panel

@@ -36,6 +36,7 @@ func _ready() -> void:
 	_button(buttons, "Resume", func() -> void: resume_requested.emit())
 	_button(buttons, "Restart run", func() -> void: restart_requested.emit())
 	_button(buttons, "Clear best time", func() -> void: clear_best_requested.emit())
+	_button(buttons, "Fullscreen", _toggle_fullscreen)
 	if not OS.has_feature("web"):
 		_button(buttons, "Quit", func() -> void: get_tree().quit())
 
@@ -101,6 +102,11 @@ func _sprint_mode(grid: GridContainer) -> void:
 	o.item_selected.connect(func(i: int) -> void: GameSettings.set_value("sprint_mode", i))
 	grid.add_child(o)
 	grid.add_child(Control.new())
+
+
+func _toggle_fullscreen() -> void:
+	var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 func _button(parent: Control, text: String, action: Callable) -> void:

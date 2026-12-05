@@ -39,6 +39,10 @@ static func make() -> Theme:
 	# CheckBox would otherwise inherit the Button boxes and fill when checked.
 	for box: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		t.set_stylebox(box, "CheckBox", StyleBoxEmpty.new())
+	# The default unchecked box is a dark outline that vanishes on our dark
+	# panels, so draw a light one.
+	t.set_icon("unchecked", "CheckBox", _box_icon(16, Color(1, 1, 1, 0.7)))
+	t.set_color("checkbox_checked_color", "CheckBox", ACCENT)
 
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color(1, 1, 1, 0.12)
@@ -51,6 +55,21 @@ static func make() -> Theme:
 	t.set_stylebox("grabber_area", "HSlider", fill)
 	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
 	return t
+
+
+## A square outline with clipped corners, for the unchecked CheckBox.
+static func _box_icon(size: int, border: Color) -> ImageTexture:
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1, 0.06))
+	for y in size:
+		for x in size:
+			var on_x := x < 2 or x >= size - 2
+			var on_y := y < 2 or y >= size - 2
+			if on_x and on_y and (x == 0 or x == size - 1) and (y == 0 or y == size - 1):
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+			elif on_x or on_y:
+				img.set_pixel(x, y, border)
+	return ImageTexture.create_from_image(img)
 
 
 static func label(text: String, size: int, color := TEXT, outline := 0) -> Label:

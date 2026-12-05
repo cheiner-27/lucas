@@ -91,7 +91,7 @@ func _build_spawn_island() -> void:
 	_slab("PracticeSlopeTop", -15.0, -9.0, 0.0, 3.0, 44.0, 48.0, "stone")
 
 	_sign("TIME TRIAL\nfly through the rings in order", Vector3(-7.5, 4.2, -1.0), 44)
-	_sign("SLIDE\nsprint, then crouch (Ctrl / C)", Vector3(0.0, 3.7, -16.4), 44, Vector3.BACK, false)
+	_sign("SLIDE\nsprint, then crouch (C)", Vector3(0.0, 3.7, -16.4), 44, Vector3.BACK, false)
 	_sign("PRACTICE\nvault   mantle   wall run", Vector3(12.0, 4.6, 26.0), 36)
 
 

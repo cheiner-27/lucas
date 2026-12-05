@@ -25,6 +25,8 @@ var _overlay: Control
 var _overlay_title: Label
 var _gamepad_mode := false
 var _time_scale_index := 0
+var _was_captured := false
+var _auto_paused_msec := -10000
 
 
 func _ready() -> void:
@@ -51,6 +53,15 @@ func _process(_delta: float) -> void:
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if (paused or tuning.visible) and captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		captured = false
+	elif _was_captured and not captured and show_click_overlay:
+		# The mouse was taken away without us asking. In a browser that is
+		# Esc, which never reaches the game while the pointer is locked, so
+		# treat it the same as the pause key.
+		_auto_paused_msec = Time.get_ticks_msec()
+		_set_paused(true)
+		paused = true
+	_was_captured = captured
 	_overlay.visible = show_click_overlay and not paused and not tuning.visible and not captured and not _gamepad_mode
 	player.input_enabled = not paused
 
@@ -59,7 +70,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
 		_gamepad_mode = true
 	if event.is_action_pressed(&"pause"):
-		_set_paused(not get_tree().paused)
+		# Some browsers also deliver the Esc that released the pointer; do not
+		# let it undo the pause it just caused.
+		if Time.get_ticks_msec() - _auto_paused_msec > 300:
+			_set_paused(not get_tree().paused)
 		get_viewport().set_input_as_handled()
 		return
 	if get_tree().paused:
@@ -80,6 +94,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.set_time_scale_note(Engine.time_scale)
 	elif event is InputEventMouseButton and event.pressed and not tuning.visible:
 		_capture()
+
+
+func _notification(what: int) -> void:
+	# Alt-tab or clicking outside the page while playing pauses the run.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and show_click_overlay and is_node_ready() \
+			and not get_tree().paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_set_paused(true)
 
 
 func _set_paused(paused: bool) -> void:
@@ -152,7 +173,8 @@ func _build_overlay() -> Control:
 	_overlay_title = UiTheme.label("CLICK TO PLAY", 48, UiTheme.ACCENT, 12)
 	_overlay_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_overlay_title)
-	var sub := UiTheme.label("WASD move   Space jump   Shift sprint   Ctrl slide   E blink\nEsc pause   F1 tune movement   H help", 20, UiTheme.TEXT, 7)
+	var slide_key := "C" if OS.has_feature("web") else "Ctrl"
+	var sub := UiTheme.label("WASD move   Space jump   Shift sprint   %s slide   E blink\nEsc pause   F1 tune movement   H help" % slide_key, 20, UiTheme.TEXT, 7)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	o.gui_input.connect(func(e: InputEvent) -> void:
