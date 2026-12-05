@@ -6,6 +6,7 @@ A first-person movement playground for the wizard roguelite: a sky island with a
 
 1. Install [Godot 4.7.2](https://godotengine.org/download) (the standard build; the .NET build is not needed).
 2. Open `game/project.godot` in the editor and press **F5**. Or from a terminal: `godot --path game`.
+   On a fresh clone, run `godot --headless --path game --import` once before using the terminal. Godot keeps its class and import cache in `game/.godot/`, which is not in git, and opening the editor builds it for you.
 3. Click the window to capture the mouse.
 
 ## Controls
@@ -70,7 +71,7 @@ The demo bot finishes in **24.08 s**.
 
 ## Tests
 
-From the repository root:
+From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
 # 23 movement tests in tiny generated arenas, driven by scripted input
