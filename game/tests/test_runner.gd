@@ -1430,8 +1430,12 @@ func test_fireball_hits_swarm() -> void:
 	await _settle()
 	var swarm := _swarm()
 	swarm.settings.speed = 0.01 # hold still
+	# A fixed random layout. With a new one every run, about 1 run in 10 put too
+	# few enemies near the middle (5 kills); this one gets the median result, 8.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
 	for i in 12:
-		swarm.add_at(Vector3(randf_range(-1.5, 1.5), 0.0, -12.0 + randf_range(-1.5, 1.5)))
+		swarm.add_at(Vector3(rng.randf_range(-1.5, 1.5), 0.0, -12.0 + rng.randf_range(-1.5, 1.5)))
 	var combat := _combat(swarm)
 	_aim_at(Vector3(0, 0, -12))
 	await _tick(3)
