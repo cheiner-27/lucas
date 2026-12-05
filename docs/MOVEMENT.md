@@ -110,6 +110,21 @@ godot --headless --path game --script res://tools/build_level.gd
 
 `python3 game/tools/build_web.py --godot /path/to/godot` exports the `Web` preset (it needs the Godot 4.7.2 export templates) into `build/web` and gzips the 40 MB engine to about 10 MB. The custom shell in `game/web/shell.html` draws the loading screen and unpacks the engine in the browser. Losing the mouse (Esc in a browser) pauses the game.
 
+## Linux build
+
+`python3 game/tools/build_linux.py --godot /path/to/godot-4.7.2` exports the `Linux` preset into `build/linux`: one 74 MB x86_64 file with the game data inside, so nobody needs Godot to play it. It then packs that file with `game/tools/linux_readme.txt` (run instructions and controls) into `wizard-movement-prototype-linux-x86_64.tar.xz`, about 20 MB. The archive marks the game as executable; a file copied straight off Windows would lose that.
+
+- **Templates.** It needs `linux_release.x86_64` and `version.txt` from the official Godot 4.7.2 export templates (`.tpz` on the GitHub release; check it against `SHA512-SUMS.txt` from the same release), in `%APPDATA%/Godot/export_templates/4.7.2.stable/` on Windows. The Godot 4.5.1 .NET editor would need its own matching templates to use this preset.
+- **What it runs on.** 64-bit x86 Linux with glibc 2.28 or newer. Forward+ needs Vulkan; without it the game switches to OpenGL by itself.
+- **Checking a build.** The build includes `tests/` and `tools/` so the shipped file can be tested. Official templates refuse a scene path on the command line, so put an `override.cfg` next to the binary instead:
+
+  ```ini
+  [application]
+  run/main_scene="res://tests/test_runner.tscn"
+  ```
+
+  Then run `./wizard-movement-prototype.x86_64 --headless --fixed-fps 120` (use `course_run.tscn` for the bot), and delete `override.cfg` afterwards. Checked in Docker on Ubuntu 24.04 and Debian 10: 68 tests pass and the bot finishes in 24.20 s, the same time as on Windows. On Ubuntu, under a virtual display with Mesa's software drivers, the window rendered with Vulkan, with forced OpenGL, and with no Vulkan driver (the automatic switch).
+
 ## Code map
 
 | Path | What it is |
@@ -123,5 +138,5 @@ godot --headless --path game --script res://tools/build_level.gd
 | `spells/` | Spell crafting and the built spells: see [SPELLS.md](SPELLS.md). |
 | `enemies/`, `level/arena.gd`, `arena.tscn` | The swarm sandbox: see [SWARM.md](SWARM.md). |
 | `ui/`, `fx/`, `audio/` | HUD, menus, tuning panel, shaders, synthesized sound. |
-| `tools/` | Level builder, screenshots, demo bot, web build, input map setup. |
+| `tools/` | Level builder, screenshots, demo bot, web and Linux builds, input map setup. |
 | `tests/` | Unit tests and the course run. |
