@@ -945,14 +945,17 @@ func _start_mantle(target: Vector3, height: float, crouch_needed: bool) -> void:
 	var dir := Vector3(target.x - _mantle_from.x, 0.0, target.z - _mantle_from.z).normalized()
 	# The climb is paid for out of your speed: the potential energy of the
 	# height mounted comes off your kinetic energy, v_out² = v_in² - 2·g·h.
-	# Grab the ledge near its top and you keep nearly all of it; grab it low
-	# and the climb eats most of it. Upward speed is not counted, so a jump
-	# timed to reach the lip pays less than one that grabs on the way up.
+	# Rising speed pays first, since a jump at the wall would carry you that
+	# far up anyway; what it can't cover comes out of your forward speed, and
+	# it never adds to it. Jump into a ledge (double jump into a tall one) and
+	# you keep nearly all your speed; vault without jumping, or grab the
+	# ledge while falling, and the climb costs more.
 	var approach := horizontal_velocity().length()
 	if _bump_left > 0.0:
 		approach = maxf(approach, _bump_speed)
 	_bump_left = 0.0
-	var cost := 2.0 * settings.gravity * height * settings.mantle_climb_cost
+	var rising := maxf(velocity.y, 0.0)
+	var cost := maxf(2.0 * settings.gravity * height * settings.mantle_climb_cost - rising * rising, 0.0)
 	_mantle_exit = dir * sqrt(maxf(approach * approach - cost, 0.0))
 	velocity = Vector3.ZERO
 	if crouch_needed:

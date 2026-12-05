@@ -505,27 +505,32 @@ func test_vault() -> void:
 
 
 ## Sprint at a 2.2 m ledge (face at z = -2) and jump when the face is
-## `jump_from` meters ahead. Returns the mantle's height, the speed going in
-## and the speed coming out.
+## `jump_from` meters ahead. Returns the mantle's height, the speed going in,
+## the rising speed at the grab and the speed coming out.
 func _mantle_run(jump_from: float) -> Dictionary:
 	_place(Vector3(0, 0, 16))
 	await _settle()
 	input.move = Vector2(0, 1)
 	input.sprint = true
-	var out := {"height": -1.0, "approach": 0.0, "exit": -1.0}
+	var out := {"height": -1.0, "approach": 0.0, "rising": 0.0, "exit": -1.0}
 	player.mantle_started.connect(func(h: float) -> void: out["height"] = h, CONNECT_ONE_SHOT)
 	var jumped := false
 	var last_speed := 0.0
+	var rising := 0.0
 	for i in 400:
+		var vy := player.velocity.y
 		if not jumped and player.global_position.z < -2.0 + jump_from:
 			input.press(&"jump")
 			jumped = true
+			vy = _jump_speed() # the jump starts on this tick
 		var was_mantling := player.state == Player.State.MANTLE
 		if not was_mantling:
 			last_speed = hspeed()
+			rising = maxf(vy - s.gravity * TICK, 0.0) # what a grab on this tick sees, after gravity
 		await _tick()
 		if player.state == Player.State.MANTLE and not was_mantling:
 			out["approach"] = last_speed
+			out["rising"] = rising
 		if was_mantling and player.state != Player.State.MANTLE:
 			out["exit"] = hspeed()
 			break
@@ -534,20 +539,33 @@ func _mantle_run(jump_from: float) -> Dictionary:
 	return out
 
 
+func _jump_speed() -> float:
+	return sqrt(2.0 * s.gravity * s.jump_height)
+
+
+## The speed a mantle should hand back: rising speed pays for the climb first,
+## the rest comes out of the speed going in.
+func _mantle_exit(approach: float, rising: float, height: float) -> float:
+	var cost := maxf(2.0 * s.gravity * height * s.mantle_climb_cost - rising * rising, 0.0)
+	return sqrt(maxf(approach * approach - cost, 0.0))
+
+
 func test_mantle_pays_for_the_climb() -> void:
 	_floor()
 	_box(Vector3(0, 1.1, -12), Vector3(6, 2.2, 20))
-	var low: Dictionary = await _mantle_run(1.6) # grabs on the way up
-	var high: Dictionary = await _mantle_run(4.6) # reaches the lip near the top of the jump
-	for run: Dictionary in [low, high]:
+	var rising: Dictionary = await _mantle_run(1.6) # grabs on the way up
+	var top: Dictionary = await _mantle_run(4.6) # reaches the lip near the top of the jump
+	var falling: Dictionary = await _mantle_run(7.0) # jumped too early: grabs on the way down
+	for run: Dictionary in [rising, top, falling]:
 		if not check(float(run["exit"]) >= 0.0, "should have mantled: %s" % run):
 			return
-		var v_in := float(run["approach"])
-		var expected := sqrt(maxf(v_in * v_in - 2.0 * s.gravity * float(run["height"]), 0.0))
-		near(float(run["exit"]), expected, 0.15, "exit speed after climbing %.2f m from %.2f m/s" % [run["height"], v_in])
-	check(float(high["height"]) < float(low["height"]) - 0.5, "the early jump should grab higher: %.2f vs %.2f m" % [high["height"], low["height"]])
-	check(float(high["exit"]) > float(low["exit"]) + 2.0, "grabbing near the top should keep more speed: %.2f vs %.2f m/s" % [high["exit"], low["exit"]])
-	check(float(high["exit"]) > s.sprint_speed * 0.8, "a well-timed mantle should not crawl, got %.2f m/s" % high["exit"])
+		var expected := _mantle_exit(float(run["approach"]), float(run["rising"]), float(run["height"]))
+		near(float(run["exit"]), expected, 0.15, "exit speed after climbing %.2f m from %.2f m/s, rising at %.2f m/s" % [
+			run["height"], run["approach"], run["rising"]])
+	check(float(rising["rising"]) > 1.0, "the late jump should still be rising at the grab: %s" % rising)
+	check(float(rising["exit"]) > s.sprint_speed * 0.8, "jumping into the ledge should keep most of the speed, got %.2f m/s" % rising["exit"])
+	check(float(top["exit"]) > s.sprint_speed * 0.8, "a jump that reaches the lip should keep most of the speed, got %.2f m/s" % top["exit"])
+	check(float(falling["exit"]) < float(top["exit"]) - 0.5, "grabbing on the way down should cost more: %.2f vs %.2f m/s" % [falling["exit"], top["exit"]])
 
 
 func test_mantle_after_wall_bump() -> void:
@@ -565,9 +583,14 @@ func test_mantle_after_wall_bump() -> void:
 	var rec := {"h": -1.0, "exit": -1.0}
 	player.mantle_started.connect(func(h: float) -> void: rec["h"] = h)
 	input.press(&"jump")
+	var vy := _jump_speed() # the jump starts on the next tick
+	var rising := 0.0
 	var mantling := false
 	for i in 120:
+		if not mantling:
+			rising = maxf(vy - s.gravity * TICK, 0.0)
 		await _tick()
+		vy = player.velocity.y
 		if player.state == Player.State.MANTLE:
 			mantling = true
 		elif mantling:
@@ -575,8 +598,8 @@ func test_mantle_after_wall_bump() -> void:
 			break
 	if not check(float(rec["exit"]) >= 0.0, "jumping at the wall should mantle"):
 		return
-	var expected := sqrt(maxf(s.sprint_speed * s.sprint_speed - 2.0 * s.gravity * float(rec["h"]), 0.0))
-	near(float(rec["exit"]), expected, 0.5, "exit speed, paid from the speed the wall took")
+	near(float(rec["exit"]), _mantle_exit(s.sprint_speed, rising, float(rec["h"])), 0.5,
+		"exit speed, paid from the speed the wall took")
 
 
 func test_step_up() -> void:

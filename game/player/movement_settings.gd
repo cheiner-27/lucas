@@ -107,9 +107,10 @@ extends Resource
 @export_range(0.0, 2.0, 0.05, "suffix:m") var vault_max_height := 1.25
 @export_range(0.05, 1.5, 0.01, "suffix:s") var mantle_duration := 0.26
 @export_range(0.1, 1.5, 0.05, "suffix:m") var mantle_reach := 0.55
-## Climbing is paid for out of your speed: speed out² = speed in² - 2 ×
-## gravity × height climbed × this. 1 charges the full potential energy of
-## the climb, 0 makes it free. Grab a ledge near its top and the bill is small.
+## Climbing is paid for out of your speed: speed out² = speed in² - (2 ×
+## gravity × height climbed × this - rising speed²). 1 charges the full
+## potential energy of the climb, 0 makes it free. Rising speed pays first,
+## so jumping into a ledge costs little; vaulting or falling onto one, more.
 @export_range(0.0, 1.5, 0.05) var mantle_climb_cost := 1.0
 
 @export_group("Camera feel")
