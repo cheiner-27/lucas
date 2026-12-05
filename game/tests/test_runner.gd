@@ -30,9 +30,11 @@ func _ready() -> void:
 	var tests: Array[Callable] = [
 		test_run_speed, test_sprint_speed, test_jump_height, test_double_jump,
 		test_coyote_time, test_jump_buffer, test_bunny_hop_keeps_momentum,
+		test_air_forward_adds_nothing, test_air_strafing_gains_speed,
 		test_wall_run, test_wall_jump, test_same_wall_blocked, test_wall_run_chain,
 		test_blink_distance, test_blink_stops_at_wall, test_blink_recharge, test_blink_upward,
-		test_mantle, test_vault, test_step_up, test_slide, test_slide_downhill,
+		test_mantle, test_vault, test_mantle_pays_for_the_climb, test_mantle_after_wall_bump,
+		test_step_up, test_slide, test_slide_downhill,
 		test_slide_jump_keeps_speed, test_crouch_under_ceiling, test_fuzz_no_escape,
 		test_spell_table, test_spell_codes_ignore_order, test_spell_every_kit_is_playable,
 		test_spell_number_code, test_spell_radial, test_spell_arrow_keys, test_spell_aimed_needs_target,
@@ -42,6 +44,11 @@ func _ready() -> void:
 		test_spell_stays_in_hand, test_quake_on_ground, test_quake_slam_from_air,
 		test_swarm_goes_around_walls, test_swarm_keeps_spacing, test_swarm_damage,
 		test_fireball_hits_swarm, test_sunlance_pierces_a_line, test_quake_blast_hits_swarm, test_black_hole_pulls_swarm,
+		test_updraft_throws_you_up, test_blast_jump_throws_and_hurts, test_steam_jet_flies_and_scalds,
+		test_meteor_dive_lands_on_target, test_stone_spring_launches_and_leaves_a_pillar, test_burrow_travels_untouchable,
+		test_flash_step_cuts_through, test_tidal_wave_carries_enemies, test_quagmire_slows_enemies,
+		test_undertow_drags_and_hurts, test_crystal_sentry_shoots_nearest, test_radiant_aura_burns_and_grows,
+		test_kindled_souls_chain, test_slipstream_keeps_slide_speed, test_mirage_extra_blink_and_decoy,
 	]
 	for t in tests:
 		_current = t.get_method()
@@ -188,7 +195,7 @@ func test_double_jump() -> void:
 	await _tick()
 	check(player.air_jumps_left == 0, "air jump should be spent")
 	var lateral := player.velocity.dot(player.global_basis.x)
-	check(lateral > s.air_speed * 0.6, "double jump should redirect toward input, lateral speed %.2f" % lateral)
+	check(lateral > s.double_jump_speed * 0.6, "double jump should redirect toward input, lateral speed %.2f" % lateral)
 	var peak := 0.0
 	input.press(&"jump") # no jumps left: must do nothing
 	var vy_before := player.velocity.y
@@ -259,6 +266,47 @@ func test_bunny_hop_keeps_momentum() -> void:
 	check(int(rec["hops"]) >= 3, "should have chained ground hops, got %d" % rec["hops"])
 	check(player.air_jumps_left == 1, "pressing early must not burn the double jump")
 	check(hspeed() > after_blink - 0.5, "buffered hops should keep momentum: %.2f -> %.2f" % [after_blink, hspeed()])
+
+
+func test_air_forward_adds_nothing() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	# From a standstill, holding forward in the air barely moves you.
+	input.move = Vector2(0, 1)
+	input.press(&"jump")
+	await _seconds(0.5)
+	check(not player.is_on_floor(), "should still be in the air")
+	check(hspeed() <= s.air_strafe_cap + 0.01, "forward from a standstill should stop at %.2f m/s, got %.2f" % [s.air_strafe_cap, hspeed()])
+	await _seconds(1.0)
+	# Already running: forward in the air neither adds nor takes speed.
+	var running := hspeed()
+	input.press(&"jump")
+	await _seconds(0.3)
+	near(hspeed(), running, 0.05, "speed at the top of a running jump")
+
+
+func test_air_strafing_gains_speed() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	input.move = Vector2(0, 1)
+	await _seconds(0.5)
+	var start := hspeed()
+	# Hold strafe right and keep facing along your motion, as turning the
+	# mouse with the strafe does, hopping again on each landing.
+	input.move = Vector2(1, 0)
+	input.press(&"jump")
+	var hops := {"n": 0}
+	player.jumped.connect(func(_kind: StringName) -> void: hops["n"] += 1)
+	for i in 360:
+		var v := player.horizontal_velocity()
+		input.yaw = atan2(-v.x, -v.z)
+		if player.velocity.y < 0.0 and player.global_position.y < 0.3:
+			input.press(&"jump")
+		await _tick()
+	check(int(hops["n"]) >= 4, "should have kept hopping, got %d jumps" % hops["n"])
+	check(hspeed() > start + 4.0, "strafing should build speed: %.2f -> %.2f m/s" % [start, hspeed()])
 
 
 # --- Wall run -------------------------------------------------------------------
@@ -456,6 +504,81 @@ func test_vault() -> void:
 	check(hspeed() > s.run_speed * 0.8, "vault should keep most of the speed, got %.2f" % hspeed())
 
 
+## Sprint at a 2.2 m ledge (face at z = -2) and jump when the face is
+## `jump_from` meters ahead. Returns the mantle's height, the speed going in
+## and the speed coming out.
+func _mantle_run(jump_from: float) -> Dictionary:
+	_place(Vector3(0, 0, 16))
+	await _settle()
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	var out := {"height": -1.0, "approach": 0.0, "exit": -1.0}
+	player.mantle_started.connect(func(h: float) -> void: out["height"] = h, CONNECT_ONE_SHOT)
+	var jumped := false
+	var last_speed := 0.0
+	for i in 400:
+		if not jumped and player.global_position.z < -2.0 + jump_from:
+			input.press(&"jump")
+			jumped = true
+		var was_mantling := player.state == Player.State.MANTLE
+		if not was_mantling:
+			last_speed = hspeed()
+		await _tick()
+		if player.state == Player.State.MANTLE and not was_mantling:
+			out["approach"] = last_speed
+		if was_mantling and player.state != Player.State.MANTLE:
+			out["exit"] = hspeed()
+			break
+	input.move = Vector2.ZERO
+	input.sprint = false
+	return out
+
+
+func test_mantle_pays_for_the_climb() -> void:
+	_floor()
+	_box(Vector3(0, 1.1, -12), Vector3(6, 2.2, 20))
+	var low: Dictionary = await _mantle_run(1.6) # grabs on the way up
+	var high: Dictionary = await _mantle_run(4.6) # reaches the lip near the top of the jump
+	for run: Dictionary in [low, high]:
+		if not check(float(run["exit"]) >= 0.0, "should have mantled: %s" % run):
+			return
+		var v_in := float(run["approach"])
+		var expected := sqrt(maxf(v_in * v_in - 2.0 * s.gravity * float(run["height"]), 0.0))
+		near(float(run["exit"]), expected, 0.15, "exit speed after climbing %.2f m from %.2f m/s" % [run["height"], v_in])
+	check(float(high["height"]) < float(low["height"]) - 0.5, "the early jump should grab higher: %.2f vs %.2f m" % [high["height"], low["height"]])
+	check(float(high["exit"]) > float(low["exit"]) + 2.0, "grabbing near the top should keep more speed: %.2f vs %.2f m/s" % [high["exit"], low["exit"]])
+	check(float(high["exit"]) > s.sprint_speed * 0.8, "a well-timed mantle should not crawl, got %.2f m/s" % high["exit"])
+
+
+func test_mantle_after_wall_bump() -> void:
+	_floor()
+	_box(Vector3(0, 1.1, -12), Vector3(6, 2.2, 20)) # too tall to vault
+	_place(Vector3(0, 0, 10))
+	await _settle()
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	for i in 360:
+		await _tick()
+		if i > 60 and hspeed() < 1.0:
+			break # ran into the wall
+	check(player.global_position.z > -1.7, "should be stopped at the wall, z = %.2f" % player.global_position.z)
+	var rec := {"h": -1.0, "exit": -1.0}
+	player.mantle_started.connect(func(h: float) -> void: rec["h"] = h)
+	input.press(&"jump")
+	var mantling := false
+	for i in 120:
+		await _tick()
+		if player.state == Player.State.MANTLE:
+			mantling = true
+		elif mantling:
+			rec["exit"] = hspeed() # the speed the mantle hands back, before running on
+			break
+	if not check(float(rec["exit"]) >= 0.0, "jumping at the wall should mantle"):
+		return
+	var expected := sqrt(maxf(s.sprint_speed * s.sprint_speed - 2.0 * s.gravity * float(rec["h"]), 0.0))
+	near(float(rec["exit"]), expected, 0.5, "exit speed, paid from the speed the wall took")
+
+
 func test_step_up() -> void:
 	_floor()
 	_box(Vector3(0, 0.15, -10), Vector3(6, 0.3, 10)) # 30 cm curb, face at z = -5
@@ -647,12 +770,13 @@ func test_spell_table() -> void:
 			check(false, "%s: a spell has one or two elements" % spell["name"])
 	check(pure == SpellBook.ELEMENT_COUNT, "every element needs a pure spell, found %d" % pure)
 	check(pairs == 15, "every pair of elements needs a spell, found %d" % pairs)
-	check(SpellBook.is_built(SpellBook.by_id(Player.TETHER)) and SpellBook.is_built(SpellBook.by_id(Player.ECLIPSE)),
-		"the spells the player casts must be marked built")
+	# Every spell has its own cooldown on the Spells tuning page.
 	var settings := SpellSettings.new()
-	check(is_equal_approx(settings.cooldown_for(Player.TETHER), settings.tether_cooldown)
-		and is_equal_approx(settings.cooldown_for(&"tidal_wave"), settings.stand_in_cooldown),
-		"cooldown_for should read the matching setting, or the stand-in one")
+	for spell: Dictionary in SpellBook.SPELLS:
+		var prop: Variant = SpellSettings.COOLDOWNS.get(spell["id"])
+		if check(prop != null and str(prop) in settings, "%s needs a cooldown setting" % spell["name"]):
+			check(is_equal_approx(settings.cooldown_for(spell["id"]), float(settings.get(str(prop)))),
+				"%s: cooldown_for should read %s" % [spell["name"], prop])
 
 
 func test_spell_codes_ignore_order() -> void:
@@ -1273,3 +1397,394 @@ func test_black_hole_pulls_swarm() -> void:
 	check(close >= 6, "the black hole should have dragged enemies in, %d of %d are close" % [close, swarm.count])
 	await _seconds(sp.black_hole_duration)
 	check(rec["imploded"], "the black hole should implode when its time is up")
+
+
+# --- The rest of the spells ----------------------------------------------------
+
+## SpellPassives wired to the wizard, as main.gd does it.
+func _passives(swarm: EnemySwarm, combat: SpellCombat) -> SpellPassives:
+	var passives := SpellPassives.new()
+	passives.player = player
+	passives.fx = combat.fx
+	passives.swarm = swarm
+	passives.settings = sp
+	world.add_child(passives)
+	return passives
+
+
+## Enemies in a 3 x 3 grid, 1 m apart, around `center`.
+func _grid(swarm: EnemySwarm, center: Vector3) -> void:
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			swarm.add_at(center + Vector3(x, 0.0, z))
+
+
+func _lowest_health(swarm: EnemySwarm) -> float:
+	var low := INF
+	for i in swarm.count:
+		low = minf(low, swarm.health_of(i))
+	return low
+
+
+func test_updraft_throws_you_up() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	input.move = Vector2(0, 1)
+	await _seconds(0.5)
+	var running := hspeed()
+	input.cast(&"updraft")
+	var peak := 0.0
+	for i in 150:
+		await _tick()
+		peak = maxf(peak, player.global_position.y)
+	near(peak, sp.updraft_height, 0.4, "updraft height")
+	near(hspeed(), running, 0.3, "horizontal speed kept through the updraft")
+
+
+func test_blast_jump_throws_and_hurts() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for i in 8:
+		var a := TAU * i / 8.0
+		swarm.add_at(Vector3(cos(a) * 1.5, 0.0, sin(a) * 1.5))
+	var combat := _combat(swarm)
+	var rec := {"hits": -1}
+	combat.exploded.connect(func(id: StringName, _at: Vector3, hits: int) -> void:
+		if id == &"blast_jump":
+			rec["hits"] = hits)
+	input.cast(&"blast_jump")
+	await _tick(2)
+	var forward := player.velocity.dot(player.forward_dir())
+	check(forward > sp.blast_speed - 1.0, "should be thrown forward, speed %.1f" % forward)
+	check(player.velocity.y > 0.0 and not player.is_on_floor(), "should be off the ground")
+	check(int(rec["hits"]) == 8, "the blast should hit all 8 enemies around you, hit %d" % rec["hits"])
+	check(_lowest_health(swarm) < swarm.settings.health, "enemies in the blast should be hurt")
+
+
+func test_steam_jet_flies_and_scalds() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for i in 6:
+		var a := TAU * i / 6.0
+		swarm.add_at(Vector3(cos(a) * 1.5, 0.0, 1.0 + sin(a) * 1.5))
+	_combat(swarm)
+	input.pitch = deg_to_rad(20.0)
+	await _tick()
+	input.cast(&"steam_jet")
+	await _seconds(0.25) # lifting off
+	var lowest := 99.0
+	for i in roundi((sp.steam_duration - 0.25) / TICK):
+		await _tick()
+		lowest = minf(lowest, player.global_position.y)
+	check(lowest > 0.5, "the jet should keep you off the ground, lowest %.2f" % lowest)
+	check(-player.global_position.z > 12.0, "the jet should carry you forward, z = %.2f" % player.global_position.z)
+	await _tick(4)
+	check(player.jet_left <= 0.0, "the jet should have run out")
+	check(_lowest_health(swarm) < swarm.settings.health, "enemies under the exhaust should be scalded")
+
+
+func test_meteor_dive_lands_on_target() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	var target := Vector3(0, 0, -20)
+	_grid(swarm, target)
+	var combat := _combat(swarm)
+	var rec := {"at": Vector3.INF, "hits": 0}
+	player.meteor_landed.connect(func(at: Vector3, _speed: float) -> void: rec["at"] = at)
+	combat.exploded.connect(func(id: StringName, _at: Vector3, hits: int) -> void:
+		if id == &"meteor_dive":
+			rec["hits"] = hits)
+	_aim_at(target)
+	await _tick(3)
+	check(player.can_cast_spell(Player.METEOR_DIVE), "a floor 20 m away should be a target")
+	input.cast(&"meteor_dive")
+	await _seconds(1.5)
+	var landed: Vector3 = rec["at"]
+	if not check(landed.is_finite(), "the dive should have landed"):
+		return
+	check(Vector2(landed.x - target.x, landed.z - target.z).length() < 1.5, "should land on the target, landed %s" % landed)
+	check(int(rec["hits"]) == 9 and swarm.kills >= 9, "the landing should kill the crowd there, hit %d, killed %d" % [rec["hits"], swarm.kills])
+	_aim_at(Vector3(0, 30, -20)) # the sky: nothing to land on
+	await _tick(3)
+	check(not player.can_cast_spell(Player.METEOR_DIVE), "aiming at the sky leaves no target")
+
+
+func test_stone_spring_launches_and_leaves_a_pillar() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var combat := _combat(null)
+	input.cast(&"stone_spring")
+	await _tick(2)
+	check(player.velocity.y > sp.spring_up - 1.0, "should be launched up, vy %.1f" % player.velocity.y)
+	check(player.velocity.dot(player.forward_dir()) > sp.spring_forward - 0.5, "and forward")
+	await _seconds(0.5)
+	var space := world.get_world_3d().direct_space_state
+	var down := PhysicsRayQueryParameters3D.create(Vector3(0, 8, 0), Vector3(0, -1, 0))
+	var hit := space.intersect_ray(down)
+	check(combat.pillar_count() == 1, "the pillar should stand")
+	check(not hit.is_empty() and absf((hit["position"] as Vector3).y - sp.spring_height) < 0.05,
+		"the pillar top should be solid at %.1f m, got %s" % [sp.spring_height, hit.get("position")])
+	await _seconds(sp.spring_duration)
+	hit = space.intersect_ray(down)
+	check(combat.pillar_count() == 0, "the pillar should be gone after %.1f s" % sp.spring_duration)
+	check(not hit.is_empty() and absf((hit["position"] as Vector3).y) < 0.05, "only the floor should be left")
+
+
+func test_burrow_travels_untouchable() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for k in range(3, 13): # a row of enemies along the tunnel
+		swarm.add_at(Vector3(0.3, 0.0, -float(k)))
+	for i in 6: # and a ring where you come up
+		var a := TAU * i / 6.0
+		swarm.add_at(Vector3(cos(a) * 1.5, 0.0, -15.0 + sin(a) * 1.5))
+	var combat := _combat(swarm)
+	var rec := {"hits": -1}
+	combat.exploded.connect(func(id: StringName, _at: Vector3, hits: int) -> void:
+		if id == &"burrow":
+			rec["hits"] = hits)
+	await _tick(2)
+	check(player.can_cast_spell(Player.BURROW), "should be able to burrow from the ground")
+	var touches := swarm.touches
+	input.cast(&"burrow")
+	await _tick(4)
+	check(player.state == Player.State.BURROW and player.untouchable, "should be under the ground")
+	await _seconds(sp.burrow_time)
+	check(swarm.touches == touches, "enemies must not touch you underground, %d touches" % (swarm.touches - touches))
+	check(player.state != Player.State.BURROW and not player.untouchable, "should have come up")
+	check(player.collision_mask == Player.WORLD_MASK, "collision should be back on")
+	check(absf(player.global_position.z + 15.0) < 0.6, "should come up 15 m ahead, z = %.2f" % player.global_position.z)
+	check(int(rec["hits"]) >= 6, "bursting out should hit the ring of enemies, hit %d" % rec["hits"])
+
+
+func test_flash_step_cuts_through() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for k in range(3, 13):
+		swarm.add_at(Vector3(0.0, 0.0, -float(k)))
+	swarm.add_at(Vector3(4.0, 0.0, -8.0))
+	swarm.add_at(Vector3(-4.0, 0.0, -8.0))
+	var combat := _combat(swarm)
+	var rec := {"hits": -1, "exit": 0.0, "to": Vector3.INF}
+	combat.flash_cut.connect(func(_from: Vector3, to: Vector3, hits: int) -> void:
+		rec["hits"] = hits
+		rec["exit"] = hspeed()
+		rec["to"] = to)
+	var charges := player.blink_charges
+	input.cast(&"flash_step")
+	await _seconds(0.4)
+	var end: Vector3 = rec["to"]
+	check(end.is_finite() and absf(end.z + sp.flash_distance) < 0.6, "should dash 15 m, ended at %s" % end)
+	check(int(rec["hits"]) == 10 and swarm.kills == 10, "should cut down the row of 10, hit %d, killed %d" % [rec["hits"], swarm.kills])
+	check(swarm.count == 2, "the two enemies off to the side should be untouched")
+	check(float(rec["exit"]) >= s.sprint_speed - 0.1, "should leave at sprint speed or faster, %.1f" % rec["exit"])
+	check(is_equal_approx(player.blink_charges, charges), "flash step must not use blink charges")
+
+
+func test_tidal_wave_carries_enemies() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0 # survive the ride
+	for i in 5:
+		swarm.add_at(Vector3(-2.0 + i, 0.0, -5.0))
+	var combat := _combat(swarm)
+	combat.cast(SpellBook.by_id(&"tidal_wave"))
+	await _seconds(2.0)
+	var far := 0
+	for i in swarm.count:
+		if swarm.position_of(i).z < -15.0:
+			far += 1
+	check(far == 5, "the wave should carry all 5 enemies over 10 m back, %d were" % far)
+	check(_lowest_health(swarm) < 500.0, "and hurt them on the way")
+
+
+func test_quagmire_slows_enemies() -> void:
+	_floor()
+	_place(Vector3(3, 0, 10))
+	await _settle()
+	var swarm := _swarm()
+	var mud := Vector3(-6, 0, -10)
+	swarm.add_at(mud + Vector3(0, 0, -3)) # 0: starts in the mud
+	swarm.add_at(Vector3(14, 0, -13)) # 1: well clear of it
+	var combat := _combat(swarm)
+	sp.quag_duration = 1.5
+	_aim_at(mud)
+	await _tick(3)
+	combat.cast(SpellBook.by_id(&"quagmire"))
+	check(swarm.slow_zone_count() == 1, "the mud should be down")
+	var start := [swarm.position_of(0), swarm.position_of(1)]
+	await _seconds(1.0)
+	var in_mud := swarm.position_of(0).distance_to(start[0])
+	var clear := swarm.position_of(1).distance_to(start[1])
+	check(in_mud < clear * (1.0 - sp.quag_slow) * 1.25, "mud should slow enemies: %.2f m in it, %.2f m outside" % [in_mud, clear])
+	await _seconds(0.7)
+	check(swarm.slow_zone_count() == 0, "the mud should dry up after %.1f s" % sp.quag_duration)
+
+
+func test_undertow_drags_and_hurts() -> void:
+	_floor()
+	_place(Vector3(0, 0, 10))
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	var center := Vector3(0, 0, -6)
+	for i in 8:
+		var a := TAU * i / 8.0
+		swarm.add_at(center + Vector3(cos(a), 0.0, sin(a)) * 6.0)
+	var combat := _combat(swarm)
+	_aim_at(center)
+	await _tick(3)
+	combat.cast(SpellBook.by_id(&"undertow"))
+	await _seconds(1.5)
+	var total := 0.0
+	for i in swarm.count:
+		total += Vector2(swarm.position_of(i).x - center.x, swarm.position_of(i).z - center.z).length()
+	check(total / swarm.count < 3.0, "the whirlpool should drag enemies to its middle, average %.1f m out" % (total / swarm.count))
+	check(_lowest_health(swarm) < 1000.0 - sp.undertow_dps, "and hurt them, lowest health %.0f" % _lowest_health(swarm))
+
+
+func test_crystal_sentry_shoots_nearest() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.add_at(Vector3(0, 0, -10))
+	swarm.add_at(Vector3(5, 0, -9))
+	swarm.add_at(Vector3(-5, 0, -9))
+	var combat := _combat(swarm)
+	sp.sentry_duration = 2.5
+	var shots := {"n": 0}
+	combat.sentry_fired.connect(func(_a: Vector3, _b: Vector3) -> void: shots["n"] += 1)
+	combat.cast(SpellBook.by_id(&"crystal_sentry"))
+	check(combat.sentry_count() == 1, "a sentry should be planted")
+	await _seconds(2.2)
+	check(int(shots["n"]) >= 5, "it should keep firing, fired %d" % shots["n"])
+	check(swarm.kills >= 2, "and kill enemies in range, killed %d" % swarm.kills)
+	await _seconds(0.6)
+	check(combat.sentry_count() == 0, "it should crumble after %.1f s" % sp.sentry_duration)
+
+
+func test_radiant_aura_burns_and_grows() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	swarm.add_at(Vector3(0, 0, -2)) # 0: inside the still aura
+	swarm.add_at(Vector3(0, 0, 5)) # 1: outside it
+	var passives := _passives(swarm, _combat(swarm))
+	player.passive = &"radiant_aura"
+	near(passives.aura_radius(), sp.aura_radius_still, 0.01, "aura radius standing still")
+	await _seconds(1.0)
+	check(swarm.health_of(0) < 1000.0 - sp.aura_dps * 0.8, "the near enemy should burn, health %.0f" % swarm.health_of(0))
+	check(is_equal_approx(swarm.health_of(1), 1000.0), "the far one should not")
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	await _seconds(0.5)
+	check(passives.aura_radius() > sp.aura_radius_still + 1.5, "the aura should grow with speed, %.1f m" % passives.aura_radius())
+
+
+func test_kindled_souls_chain() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 20.0
+	var passives := _passives(swarm, _combat(swarm))
+	var bursts := {"n": 0}
+	passives.soul_burst.connect(func(_at: Vector3, _hits: int) -> void: bursts["n"] += 1)
+	# Passive off: one kill is one kill.
+	_grid(swarm, Vector3(-10, 0, -10))
+	swarm.damage_sphere(Vector3(-10, 0.6, -10), 0.3, 1000.0)
+	await _seconds(0.5)
+	check(swarm.kills == 1, "without Kindled Souls a kill should stay one kill, %d died" % swarm.kills)
+	# Passive on: the kill explodes and takes the crowd with it.
+	player.passive = &"kindled_souls"
+	_grid(swarm, Vector3(10, 0, -10))
+	swarm.damage_sphere(Vector3(10, 0.6, -10), 0.3, 1000.0)
+	await _seconds(1.5)
+	check(swarm.kills == 10, "the kill should set off a chain through the second crowd, %d died in all" % swarm.kills)
+	check(int(bursts["n"]) == 9, "every kill with the passive on should explode, %d did" % bursts["n"])
+
+
+func test_slipstream_keeps_slide_speed() -> void:
+	_floor()
+	_place(Vector3(0, 0, 20))
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	swarm.add_at(Vector3(0.6, 0.0, 6.0)) # just off the slide's line
+	_passives(swarm, _combat(swarm))
+	player.passive = &"slipstream"
+	input.move = Vector2(0, 1)
+	await _seconds(0.6)
+	input.crouch = true
+	await _tick(3)
+	var sliding := hspeed()
+	check(player.state == Player.State.SLIDE, "should be sliding")
+	await _seconds(1.2)
+	check(player.state == Player.State.SLIDE and hspeed() > sliding - 0.2,
+		"a slide on flat ground should keep its speed: %.2f -> %.2f" % [sliding, hspeed()])
+	check(swarm.health_of(0) < 1000.0, "the slide should plow through the enemy in its way")
+	check(absf(swarm.position_of(0).x) > 1.0, "and knock it aside, x = %.2f" % swarm.position_of(0).x)
+	# No cooldown on the slide boost: stand up and slide again right away.
+	input.crouch = false
+	_place(Vector3(0, 0, 20))
+	await _settle()
+	await _seconds(0.6)
+	input.crouch = true
+	await _tick(2)
+	var first := hspeed()
+	input.crouch = false
+	await _tick(2)
+	input.crouch = true
+	await _tick(2)
+	check(hspeed() > first + s.slide_boost * 0.8 or hspeed() >= s.slide_boost_max_speed - 0.1,
+		"a second slide straight away should be boosted too: %.2f -> %.2f" % [first, hspeed()])
+
+
+func test_mirage_extra_blink_and_decoy() -> void:
+	_floor()
+	var swarm := _swarm()
+	_passives(swarm, _combat(swarm))
+	player.passive = &"mirage"
+	_place(Vector3.ZERO)
+	await _settle()
+	check(player.max_blink_charges() == s.blink_charges + 1, "Mirage should add a blink charge")
+	check(is_equal_approx(player.blink_charges, float(s.blink_charges + 1)), "and fill it, have %.2f" % player.blink_charges)
+	swarm.add_at(Vector3(8, 0, 0))
+	input.press(&"blink")
+	await _tick(2)
+	if not check(swarm.decoy != null, "a blink should leave a decoy"):
+		return
+	check(swarm.goal_position().distance_to(Vector3.ZERO) < 0.5, "enemies should head for the decoy where the blink began")
+	await _seconds(1.5)
+	var p := swarm.position_of(0)
+	check(p.x < 6.5 and absf(p.z) < 1.5, "the enemy should walk toward the decoy, not you, at %s" % p)
+	await _seconds(sp.mirage_decoy_time - 1.3)
+	check(swarm.decoy == null, "the decoy should fade after %.1f s" % sp.mirage_decoy_time)

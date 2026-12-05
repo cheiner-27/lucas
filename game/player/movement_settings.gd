@@ -33,9 +33,18 @@ extends Resource
 @export_range(0, 3, 1) var air_jumps := 1
 ## 0 keeps your momentum direction on a double jump, 1 snaps it to your input.
 @export_range(0.0, 1.0, 0.05) var double_jump_redirect := 0.85
-## Speed you can build by steering in the air. Momentum above this is kept.
-@export_range(1.0, 30.0, 0.1, "suffix:m/s") var air_speed := 10.0
-@export_range(0.0, 200.0, 1.0, "suffix:m/s²") var air_accel := 35.0
+## A double jump with a direction held sends you that way at least this fast.
+@export_range(0.0, 30.0, 0.1, "suffix:m/s") var double_jump_speed := 10.0
+## Source-style air strafing (Half-Life 2, Counter-Strike): how hard your
+## input pushes you in the air, like Source's sv_airaccelerate.
+@export_range(0.0, 100.0, 0.5) var air_strafe_accel := 10.0
+## Only the part of your velocity along your input that is below this gets
+## pushed. It is tiny, so holding forward adds nothing once you are moving,
+## while strafing and turning with it adds speed every tick. Source uses 30
+## units/s (about 0.76 m/s at its player scale, 1 unit to the inch) at 66
+## ticks a second; 0.57 gives the same speed gain at this game's 120. Raise
+## it for more direct air control.
+@export_range(0.0, 20.0, 0.01, "suffix:m/s") var air_strafe_cap := 0.57
 ## Grace period to still jump after running off a ledge.
 @export_range(0.0, 0.4, 0.01, "suffix:s") var coyote_time := 0.12
 ## A jump pressed this long before landing still fires on landing.
@@ -98,9 +107,10 @@ extends Resource
 @export_range(0.0, 2.0, 0.05, "suffix:m") var vault_max_height := 1.25
 @export_range(0.05, 1.5, 0.01, "suffix:s") var mantle_duration := 0.26
 @export_range(0.1, 1.5, 0.05, "suffix:m") var mantle_reach := 0.55
-@export_range(0.0, 20.0, 0.5, "suffix:m/s") var mantle_exit_speed := 7.0
-## Fraction of your incoming speed you keep after a mantle.
-@export_range(0.0, 1.0, 0.05) var mantle_speed_keep := 0.8
+## Climbing is paid for out of your speed: speed out² = speed in² - 2 ×
+## gravity × height climbed × this. 1 charges the full potential energy of
+## the climb, 0 makes it free. Grab a ledge near its top and the bill is small.
+@export_range(0.0, 1.5, 0.05) var mantle_climb_cost := 1.0
 
 @export_group("Camera feel")
 @export_range(0.0, 40.0, 0.5, "suffix:°") var speed_fov_boost := 14.0

@@ -87,7 +87,8 @@ func _process(delta: float) -> void:
 	target_roll -= player.last_frame.move.x * deg_to_rad(s.strafe_tilt)
 	_roll = _approach(_roll, target_roll, 9.0, delta)
 
-	# FOV widens with speed, punches out during a blink, kicks on air jumps.
+	# FOV widens with speed, punches out during a blink, and kicks on wall
+	# jumps and some spells. Double jumps leave it alone.
 	var speed_t := clampf((hspeed - s.run_speed) / maxf(s.fov_full_speed - s.run_speed, 0.1), 0.0, 1.0)
 	_fov_speed = _approach(_fov_speed, speed_t * s.speed_fov_boost, 4.0, delta)
 	var blinking := player.state == Player.State.BLINK
@@ -123,7 +124,6 @@ func _on_landed(impact_speed: float) -> void:
 func _on_jumped(kind: StringName) -> void:
 	match kind:
 		&"air":
-			_fov_kick += 5.0
 			_dip_velocity += 0.8
 		&"wall":
 			_fov_kick += 3.5

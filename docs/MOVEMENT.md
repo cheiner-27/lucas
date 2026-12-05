@@ -40,18 +40,18 @@ Numbers are the defaults in `game/player/movement_default.tres`.
 | --- | --- | --- |
 | Run and sprint | Running is 8.5 m/s, sprinting 12 m/s while your input is within 50° of forward. Speed above your target bleeds off slowly (7 m/s²) instead of snapping back, so speed from a slide, blink or fall carries into the next move. | `run_speed`, `sprint_speed`, `overspeed_decel` |
 | Jump | 1.4 m high. Falling uses 1.3x gravity for a snappier arc. You can still jump 0.12 s after leaving a ledge (coyote time), and a jump pressed up to 0.13 s before landing fires on landing (jump buffer). | `jump_height`, `fall_gravity_multiplier`, `coyote_time`, `jump_buffer_time` |
-| Double jump | 1.2 m. It redirects your momentum toward your input (85%), so it doubles as an air dodge. | `double_jump_height`, `double_jump_redirect`, `air_jumps` |
-| Air control | You can steer and build up to 10 m/s in the air, but never push past the speed you already had, so momentum stays meaningful. | `air_speed`, `air_accel` |
+| Double jump | 1.2 m. It redirects your momentum toward your input (85%), at 10 m/s at least, so it doubles as an air dodge. The camera does not kick on it. | `double_jump_height`, `double_jump_redirect`, `double_jump_speed`, `air_jumps` |
+| Air strafing | Source-style, as in Half-Life 2 or Counter-Strike: only the part of your velocity along your input is pushed, and only up to 0.57 m/s. Holding W adds nothing once you are moving. Hold A or D and turn the mouse the same way, and every tick adds speed at right angles to your motion, so you curve and speed up; hop on each landing (the jump buffer makes that easy) to keep it. There is no speed cap. Raise the cap for more direct air control. | `air_strafe_accel`, `air_strafe_cap` |
 | Slide | Crouch above 6.5 m/s. You get a 3.5 m/s boost (once per 0.9 s, capped at 15.5 m/s). Slopes pull you at 1.6x gravity, so downhill slides build real speed. Jumping out keeps it. | `slide_boost`, `slide_friction`, `slide_slope_gravity` |
 | Wall run | Jump at a wall marked with glowing runes and hold forward. You run at 13 m/s for up to 1.7 s on a flat-then-sagging arc. A wall jump pushes 7 m/s off the wall and 8 m/s up, bent halfway toward where you look. You cannot re-run the wall you just left until you touch the ground or another wall. | `wallrun_speed`, `wallrun_duration`, `walljump_push`, `walljump_look_influence` |
 | Blink | A 9 m dash over 0.12 s. Two charges, 1.8 s to refill each. You leave it at 15 m/s or your previous speed, whichever is faster. Look up to 40° to blink onto ledges; it stops at walls. | `blink_distance`, `blink_charges`, `blink_recharge_time`, `blink_exit_speed` |
-| Mantle and vault | Jump at a ledge up to 2.4 m above your feet while holding forward to climb it. Ledges up to 1.25 m are vaulted just by running into them, and curbs up to 0.45 m are stepped over without breaking stride. You keep 80% of your speed. | `mantle_max_height`, `vault_max_height`, `step_height` |
+| Mantle and vault | Jump at a ledge up to 2.4 m above your feet while holding forward to climb it. Ledges up to 1.25 m are vaulted just by running into them, and curbs up to 0.45 m are stepped over without breaking stride. The climb is paid for out of your speed: the potential energy of the height you mount comes off your kinetic energy, so speed out² = speed in² - 2 × gravity × height. Time the jump so you reach the lip near the top of it and you keep nearly everything: from a sprint, a 0.8 m climb leaves you about 10 m/s, a 1.8 m one about 7.5. Upward speed does not count, so grabbing early on the way up costs more. If a wall stopped you in the last 0.35 s, the mantle uses your speed from before the bump. | `mantle_max_height`, `vault_max_height`, `step_height`, `mantle_climb_cost` |
 
 ## The feel layer
 
 The player script only moves the body. Everything you see and hear listens to its signals:
 
-- **Camera** (`player/camera_rig.gd`): follows the interpolated body every rendered frame and applies mouse look per frame, so it is smooth at any refresh rate with no added input lag. Adds a speed FOV boost (up to +14° at 20 m/s), a blink FOV kick, wall-run tilt, strafe tilt, head bob, a landing dip and trauma-based shake.
+- **Camera** (`player/camera_rig.gd`): follows the interpolated body every rendered frame and applies mouse look per frame, so it is smooth at any refresh rate with no added input lag. Adds a speed FOV boost (up to +14° at 20 m/s), a blink FOV kick, a smaller kick on wall jumps (none on double jumps), wall-run tilt, strafe tilt, head bob, a landing dip and trauma-based shake.
 - **Staff** (`player/viewmodel.gd`): sways behind your look, bobs with your steps and poses for each state. The motes orbiting the crystal are your blink charges.
 - **Screen** (`ui/screen_fx.gd`, `fx/screen_fx.gdshader`): speed lines and vignette that grow with speed, and a radial blur with chromatic split during a blink.
 - **Sound** (`audio/movement_audio.gd`): all synthesized at startup. Footsteps, jumps, landings, blink, mantle, wind that rises with speed, slide and wall-run loops, and ring chimes that climb a pentatonic scale through a clean run.
@@ -76,8 +76,8 @@ The demo bot finishes in **24.08 s**.
 From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
-# 49 tests: 23 movement tests in tiny generated arenas, driven by scripted
-# input, then 19 spell tests and 7 swarm tests (see SPELLS.md)
+# 68 tests: 27 movement tests in tiny generated arenas, driven by scripted
+# input, then 34 spell tests and 7 swarm tests (see SPELLS.md)
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall
 
@@ -85,7 +85,7 @@ godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --o
 godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn
 ```
 
-The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, step-up, slide, downhill slide, slide jump, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
+The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, holding forward in the air adding nothing, air strafing building speed, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, mantles paying for the climb (a grab near the top keeps more speed, matching the energy rule), a mantle after a wall bump keeping the speed from before it, step-up, slide, downhill slide, slide jump, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
 
 The bot (`tools/demo_bot.gd`) plays through the same `InputFrame` path as the keyboard. Its route is plain GDScript: steer at a point, `await until(condition)`, press a button.
 

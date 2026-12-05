@@ -31,6 +31,7 @@ var spell_hud: SpellHud
 var spell_fx: SpellFx
 var spell_audio: SpellAudio
 var combat: SpellCombat
+var passives: SpellPassives
 var swarm_hud: SwarmHud
 
 ## Off for recordings and automated runs.
@@ -66,6 +67,7 @@ func _ready() -> void:
 		spell_audio.crafter = crafter
 		spell_audio.player = player
 		spell_audio.combat = combat
+		spell_audio.passives = passives
 		add_child(spell_audio)
 	trial.checkpoint_respawn.connect(fx.flash)
 	trial.reset.connect(fx.flash)
@@ -175,9 +177,13 @@ func _build_spells() -> void:
 	spell_fx.crafter = crafter
 	spell_fx.staff = rig.camera.get_node("Viewmodel") as Viewmodel
 	add_child(spell_fx)
-	crafter.spell_created.connect(spell_fx.on_spell_created)
-	# The player carries out spells with movement logic on its next tick.
-	crafter.spell_created.connect(func(spell: Dictionary) -> void: player.request_spell(spell["id"]))
+	# The player carries out spells with movement logic on its next tick, and
+	# keeps the passive slot's id for the passives that change how you move.
+	crafter.spell_created.connect(func(spell: Dictionary) -> void:
+		if SpellBook.is_passive(spell):
+			player.passive = spell["id"]
+		else:
+			player.request_spell(spell["id"]))
 	combat = SpellCombat.new()
 	combat.process_mode = Node.PROCESS_MODE_PAUSABLE
 	combat.player = player
@@ -187,6 +193,13 @@ func _build_spells() -> void:
 	combat.settings = player.spell_settings
 	add_child(combat)
 	crafter.spell_created.connect(combat.cast)
+	passives = SpellPassives.new()
+	passives.process_mode = Node.PROCESS_MODE_PAUSABLE
+	passives.player = player
+	passives.fx = spell_fx
+	passives.swarm = swarm
+	passives.settings = player.spell_settings
+	add_child(passives)
 	# Also refreshed every frame in _process; this covers mouse motion that
 	# arrives in the same frame the radial opens.
 	crafter.menu_toggled.connect(func(_open: bool) -> void: player.look_enabled = not crafter.look_locked())

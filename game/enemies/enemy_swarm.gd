@@ -47,8 +47,12 @@ const PUFFS := 160
 const COUNT_STEPS: Array[int] = [0, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 4000]
 
 ## The node enemies chase: the player.
+## Who they chase and can touch: the player. A target with a true
+## `untouchable` property (the player while burrowed) can't be touched.
 @export var target: Node3D
 @export var settings: EnemySettings
+## While set (see set_decoy), enemies chase this instead of the target.
+var decoy: Node3D
 ## Keep the count at settings.target_count by spawning (and trimming). Off
 ## for tests and scripted waves that place enemies themselves.
 @export var spawning := true
@@ -115,6 +119,11 @@ var _cell_end := PackedInt32Array()
 var _hash_dirty := true
 
 var _spawn_acc := 0.0
+var _decoy_left := 0.0
+## Slow zones (Quagmire), five floats each: x, z, radius², speed factor,
+## seconds left.
+var _slow := PackedFloat32Array()
+var _zones := 0
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
 var _mm := MultiMesh.new()
@@ -218,6 +227,10 @@ func _mark(r: Rect2, grid: PackedByteArray, origin: Vector2, cols: int, rows: in
 func _physics_process(delta: float) -> void:
 	if target == null:
 		return
+	_decoy_left = maxf(_decoy_left - delta, 0.0)
+	if _decoy_left <= 0.0 or not is_instance_valid(decoy):
+		decoy = null
+	_tick_slow_zones(delta)
 	_step_flow(delta)
 	_spawn(delta)
 	_groups = maxi(1, roundi(Engine.physics_ticks_per_second / settings.sim_rate))
@@ -296,6 +309,42 @@ func position_of(i: int) -> Vector3:
 	return _pos[i]
 
 
+## Enemy `i`'s health (tests).
+func health_of(i: int) -> float:
+	return _hp[i]
+
+
+## Where the enemies are heading: the decoy while there is one, else the target.
+func goal_position() -> Vector3:
+	return decoy.global_position if decoy else target.global_position
+
+
+## Chase `node` instead of the target for `seconds` (Mirage's decoys).
+func set_decoy(node: Node3D, seconds: float) -> void:
+	decoy = node
+	_decoy_left = seconds
+
+
+## Enemies inside `radius` of `center` move at `factor` times their speed
+## for `seconds` (Quagmire's mud). Overlapping zones multiply.
+func add_slow_zone(center: Vector3, radius: float, factor: float, seconds: float) -> void:
+	_slow.append_array(PackedFloat32Array([center.x, center.z, radius * radius, factor, seconds]))
+	_zones += 1
+
+
+func slow_zone_count() -> int:
+	return _zones
+
+
+func _tick_slow_zones(delta: float) -> void:
+	for k in range(_zones - 1, -1, -1):
+		_slow[k * 5 + 4] -= delta
+		if _slow[k * 5 + 4] <= 0.0:
+			for n in 5:
+				_slow.remove_at(k * 5)
+			_zones -= 1
+
+
 func clear() -> void:
 	count = 0
 	_hash_dirty = true
@@ -364,8 +413,13 @@ func _spawn_one() -> bool:
 func _move_group(first: int, groups: int, dt: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var tp := target.global_position
-	var px := tp.x
-	var pz := tp.z
+	var goal := goal_position()
+	var px := goal.x
+	var pz := goal.z
+	var untouchable: Variant = target.get("untouchable")
+	var can_touch := not (untouchable is bool and bool(untouchable))
+	var slow := _slow
+	var zones := _zones
 	var speed := settings.speed
 	var accel := settings.accel * dt
 	var spacing := settings.spacing
@@ -454,8 +508,14 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 				y = 0.0
 				vy = 0.0
 		else:
-			var gx := want_x * speed + push_x * push_k - vx
-			var gz := want_z * speed + push_z * push_k - vz
+			var spd := speed
+			for k in zones:
+				var sx := p.x - slow[k * 5]
+				var sz := p.z - slow[k * 5 + 1]
+				if sx * sx + sz * sz < slow[k * 5 + 2]:
+					spd *= slow[k * 5 + 3]
+			var gx := want_x * spd + push_x * push_k - vx
+			var gz := want_z * spd + push_z * push_k - vz
 			var g2 := gx * gx + gz * gz
 			if g2 > accel * accel:
 				var gs := accel / sqrt(g2)
@@ -496,10 +556,13 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 			_sin[i] = -fx / fl
 		_flash[i] = maxf(_flash[i] - dt * 6.0, 0.0)
 		var touch := _touch[i] - dt
-		if d2 < contact_sq and absf(p.y - tp.y) < 1.6 and touch <= 0.0:
-			touch = 1.0
-			touches += 1
-			touched_player.emit()
+		if can_touch and touch <= 0.0:
+			var tx := tp.x - p.x
+			var tz := tp.z - p.z
+			if tx * tx + tz * tz < contact_sq and absf(p.y - tp.y) < 1.6:
+				touch = 1.0
+				touches += 1
+				touched_player.emit()
 		_touch[i] = touch
 	var used := Time.get_ticks_usec() - t0
 	sim_ms = lerpf(sim_ms, used / 1000.0, 0.05)
@@ -540,7 +603,7 @@ func _step_flow(delta: float) -> void:
 	_flow_wait = maxf(_flow_wait - delta, 0.0)
 	var t0 := Time.get_ticks_usec()
 	if _phase == 0:
-		var pc := _flow_cell_of(target.global_position)
+		var pc := _flow_cell_of(goal_position())
 		if pc == _flow_cell or _flow_wait > 0.0:
 			return
 		_flow_cell = pc
@@ -726,6 +789,87 @@ func pull(center: Vector3, radius: float, speed: float, dps: float, delta: float
 				dead.append(i)
 	_hash_dirty = true
 	_remove_all(dead)
+
+
+## Hurt every enemy within `radius` of `center` by `dps` per second for
+## `delta` seconds, with no push (auras, steam, whirlpools). Returns how many
+## were in reach.
+func burn(center: Vector3, radius: float, dps: float, delta: float) -> int:
+	if _hash_dirty:
+		_build_hash()
+	var hits := 0
+	var dead := PackedInt32Array()
+	var r2 := radius * radius
+	var amount := dps * delta
+	var x0 := clampi(int((center.x - radius - _bounds.position.x) / HASH_CELL), 0, _hcols - 1)
+	var x1 := clampi(int((center.x + radius - _bounds.position.x) / HASH_CELL), 0, _hcols - 1)
+	var z0 := clampi(int((center.z - radius - _bounds.position.y) / HASH_CELL), 0, _hrows - 1)
+	var z1 := clampi(int((center.z + radius - _bounds.position.y) / HASH_CELL), 0, _hrows - 1)
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var c := cz * _hcols + cx
+			var s := _cell_start[c]
+			if s < 0:
+				continue
+			for k in range(s, _cell_end[c]):
+				var i := _keys[k] & INDEX_MASK
+				var p := _pos[i]
+				var dx := p.x - center.x
+				var dz := p.z - center.z
+				var dy := (p.y + 0.6 - center.y) * 0.5
+				if dx * dx + dz * dz + dy * dy > r2:
+					continue
+				hits += 1
+				_hp[i] -= amount
+				_flash[i] = maxf(_flash[i], 0.35)
+				if _hp[i] <= 0.0:
+					dead.append(i)
+	_remove_all(dead)
+	return hits
+
+
+## A moving wall (Tidal Wave): enemies in the band `depth` meters behind
+## `front`, within `half_width` of its middle, are carried just ahead of it
+## at `push_speed` along `dir`, lifted off their feet, and hurt by `dps`.
+## Returns how many it is carrying.
+func sweep(front: Vector3, dir: Vector3, half_width: float, depth: float, push_speed: float, lift: float, dps: float, delta: float) -> int:
+	var carried := 0
+	var dead := PackedInt32Array()
+	var side := Vector3(-dir.z, 0.0, dir.x)
+	var amount := dps * delta
+	for i in count:
+		var p := _pos[i]
+		var rel := Vector3(p.x - front.x, 0.0, p.z - front.z)
+		var along := rel.dot(dir)
+		if along > 0.4 or along < -depth or absf(rel.dot(side)) > half_width:
+			continue
+		carried += 1
+		var ahead := p + dir * (0.4 - along)
+		if not _is_solid(ahead.x, ahead.z):
+			_pos[i] = Vector3(ahead.x, maxf(p.y, 0.01), ahead.z)
+			_prev[i] = _pos[i]
+		_vel[i] = Vector3(dir.x * push_speed, lift, dir.z * push_speed)
+		_hp[i] -= amount
+		_flash[i] = maxf(_flash[i], 0.35)
+		if _hp[i] <= 0.0:
+			dead.append(i)
+	_hash_dirty = true
+	_remove_all(dead)
+	return carried
+
+
+## The closest enemy within `radius` of `point` (where its body is, 0.6 m
+## up), or Vector3.INF if there is none (Crystal Sentry's aim).
+func nearest(point: Vector3, radius: float) -> Vector3:
+	var best := radius * radius
+	var found := Vector3.INF
+	for i in count:
+		var p := _pos[i] + Vector3.UP * 0.6
+		var d2 := p.distance_squared_to(point)
+		if d2 < best:
+			best = d2
+			found = p
+	return found
 
 
 ## True if any enemy's body is within `radius` of `point`.

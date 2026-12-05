@@ -1,20 +1,15 @@
 class_name SpellFx
 extends Node3D
-## Spell visuals.
+## Spell visuals that follow the player: Void Tether's line from the staff to
+## the anchor, Eclipse Step's bursts, Updraft's column of wind, Meteor Dive's
+## trail of fire, and the dirt Burrow throws up. SpellCombat and SpellPassives
+## draw what spells leave in the world; the bursts here are shared with them.
 ##
-## Built spells: Void Tether draws a tether from the staff to the anchor, and
-## Eclipse Step leaves a burst where you were and where you land. While your
-## code makes one of them, a marker shows where it would go: an orb where the
-## tether would latch, a ring and a body-height column where you would arrive.
-##
-## Spells not built yet play stand-ins that only show a spell went off: an
-## attack fires a glowing bolt toward the crosshair, a movement spell pops a
-## ring at your feet, a passive pulses around you.
+## While your code makes an aimed spell, a marker shows where it would go: an
+## orb where the tether would latch, a ring and a body-height column where
+## the teleport would put you, a ring the size of the blast or pool where
+## Meteor Dive, Quagmire or Undertow would land, and where Burrow comes up.
 
-const BOLT_SPEED := 45.0
-const BOLT_LIFE := 2.0
-## How far the crosshair is traced to find what a bolt should fly at.
-const AIM_RANGE := 90.0
 ## The staff's crystal, in camera space (see Viewmodel).
 const STAFF_TIP := Vector3(0.16, -0.03, -0.45)
 ## Seconds for the tether to shoot out to the anchor.
@@ -26,8 +21,6 @@ var crafter: SpellCrafter
 ## Optional: where spells leave the staff. Without it, STAFF_TIP is used.
 var staff: Viewmodel
 
-## Each bolt: {"node", "dir", "life", "color"}.
-var _bolts: Array[Dictionary] = []
 ## Each burst: {"node", "material", "age", "life", "from", "to"}.
 var _bursts: Array[Dictionary] = []
 var _tether: MeshInstance3D
@@ -36,6 +29,10 @@ var _tether_marker: MeshInstance3D
 var _eclipse_ring: MeshInstance3D
 var _eclipse_column: MeshInstance3D
 var _eclipse_beam: MeshInstance3D
+## The ground ring for Meteor Dive, Quagmire, Undertow and Burrow.
+var _area_ring: MeshInstance3D
+var _area_mat: StandardMaterial3D
+var _trail := 0.0
 var _tether_out := 0.0
 var _time := 0.0
 
@@ -71,25 +68,27 @@ func _ready() -> void:
 	beam.height = 6.0
 	beam.radial_segments = 6
 	_eclipse_beam = _overlay_mesh(beam, glow(eclipse_color.lightened(0.4), 0.6))
+	var area := TorusMesh.new()
+	area.inner_radius = 0.94
+	area.outer_radius = 1.0
+	area.rings = 48
+	area.ring_segments = 4
+	_area_mat = glow(Color.WHITE, 0.7)
+	_area_ring = _overlay_mesh(area, _area_mat)
 	player.grapple_started.connect(func(anchor: Vector3) -> void:
 		_tether_out = 0.0
 		_burst(_sphere(), anchor, tether_color, 0.1, 0.9, 0.25))
 	player.eclipse_stepped.connect(func(from: Vector3, to: Vector3) -> void:
 		_burst(_sphere(), from + Vector3.UP * 0.9, eclipse_color, 0.5, 1.7, 0.45)
 		_burst(_ring(), to + Vector3.UP * 0.05, eclipse_color.lightened(0.3), 0.3, 2.4, 0.4))
-
-
-func on_spell_created(spell: Dictionary) -> void:
-	if SpellBook.is_built(spell):
-		return # the player carries it out; the signals above draw it
-	var color := SpellBook.color_of(spell)
-	if SpellBook.is_passive(spell):
-		_burst(_sphere(), player.global_position + Vector3.UP * 0.9, color, 0.5, 2.6, 0.6)
-	elif spell["role"] == SpellBook.Role.MOVEMENT:
-		_burst(_ring(), player.global_position + Vector3.UP * 0.06, color, 0.4, 3.4, 0.5)
-		_burst(_ring(), player.global_position + Vector3.UP * 0.06, color.lightened(0.4), 0.2, 2.0, 0.35)
-	else:
-		_fire_bolt(color)
+	var wind := SpellBook.color_of(SpellBook.by_id(Player.UPDRAFT))
+	player.updraft_cast.connect(func(at: Vector3) -> void:
+		for k in 4:
+			_burst(_ring(), at + Vector3.UP * (0.1 + 1.4 * k), wind.lightened(0.2 * k), 0.4, 1.6 + 0.3 * k, 0.35 + 0.08 * k))
+	var earth := SpellBook.ELEMENT_COLORS[SpellBook.Element.GROUND]
+	player.burrow_started.connect(func(from: Vector3, _to: Vector3) -> void:
+		_burst(_ring(), from + Vector3.UP * 0.06, earth, 0.3, 2.2, 0.4)
+		_burst(_sphere(), from + Vector3.UP * 0.4, earth.darkened(0.25), 0.3, 1.3, 0.4))
 
 
 ## Tether and markers follow the camera, so they update every rendered frame.
@@ -112,6 +111,7 @@ func _update_markers() -> void:
 	_eclipse_ring.visible = false
 	_eclipse_column.visible = false
 	_eclipse_beam.visible = false
+	_area_ring.visible = false
 	if crafter == null or player.state == Player.State.GRAPPLE:
 		return
 	var spell := crafter.preview()
@@ -141,26 +141,35 @@ func _update_markers() -> void:
 				var height := Player.CROUCH_HEIGHT if bool(target["crouch"]) else Player.STAND_HEIGHT
 				_eclipse_column.global_position = feet + Vector3.UP * height * 0.5
 				_eclipse_column.scale = Vector3(1.0, height / Player.STAND_HEIGHT, 1.0)
+		Player.METEOR_DIVE:
+			var ss := player.spell_settings
+			_show_area(player.ground_target(ss.meteor_range), ss.meteor_radius, spell, pulse)
+		Player.QUAGMIRE:
+			var ss := player.spell_settings
+			_show_area(player.ground_target(ss.quag_range), ss.quag_radius, spell, pulse)
+		Player.UNDERTOW:
+			var ss := player.spell_settings
+			_show_area(player.ground_target(ss.undertow_range), ss.undertow_radius, spell, pulse)
+		Player.BURROW:
+			if player.can_cast_spell(Player.BURROW):
+				_show_area(player.burrow_exit(), player.spell_settings.burrow_radius, spell, pulse)
+
+
+func _show_area(at: Vector3, radius: float, spell: Dictionary, pulse: float) -> void:
+	if not at.is_finite():
+		return
+	_area_ring.visible = true
+	_area_ring.global_position = at + Vector3.UP * 0.06
+	_area_ring.scale = Vector3(radius, 1.0, radius) * lerpf(1.0, pulse, 0.3)
+	_area_mat.albedo_color = Color(SpellBook.color_of(spell).lightened(0.3), 0.75)
 
 
 func _physics_process(delta: float) -> void:
-	var space := get_world_3d().direct_space_state
-	for i in range(_bolts.size() - 1, -1, -1):
-		var b := _bolts[i]
-		var node: Node3D = b["node"]
-		var dir: Vector3 = b["dir"]
-		var from := node.global_position
-		var to := from + dir * BOLT_SPEED * delta
-		var q := PhysicsRayQueryParameters3D.create(from, to, Player.WORLD_MASK, [player.get_rid()])
-		var hit := space.intersect_ray(q)
-		b["life"] = float(b["life"]) - delta
-		if not hit.is_empty() or float(b["life"]) <= 0.0:
-			var at: Vector3 = hit["position"] if not hit.is_empty() else from
-			_burst(_sphere(), at, b["color"], 0.2, 1.8, 0.3)
-			node.queue_free()
-			_bolts.remove_at(i)
-		else:
-			node.global_position = to
+	if player.is_diving():
+		_trail -= delta
+		if _trail <= 0.0:
+			_trail = 0.03
+			_burst(_sphere(), player.global_position + Vector3.UP * 0.9, Color(1.0, 0.5, 0.2), 0.5, 0.9, 0.3)
 	for i in range(_bursts.size() - 1, -1, -1):
 		var s := _bursts[i]
 		s["age"] = float(s["age"]) + delta
@@ -187,34 +196,6 @@ func staff_tip() -> Vector3:
 	if staff:
 		return staff.crystal_position()
 	return rig.camera.global_transform * STAFF_TIP
-
-
-func _fire_bolt(color: Color) -> void:
-	var cam := rig.camera.global_transform
-	var start := staff_tip()
-	var aim_from := cam.origin
-	var aim_to := aim_from - cam.basis.z * AIM_RANGE
-	var q := PhysicsRayQueryParameters3D.create(aim_from, aim_to, Player.WORLD_MASK, [player.get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	var target: Vector3 = hit["position"] if not hit.is_empty() else aim_to
-	var bolt := Node3D.new()
-	var core := MeshInstance3D.new()
-	core.mesh = sphere_mesh(0.11)
-	core.material_override = glow(color.lightened(0.55), 1.0)
-	bolt.add_child(core)
-	var halo := MeshInstance3D.new()
-	halo.mesh = sphere_mesh(0.28)
-	halo.material_override = glow(color, 0.45)
-	bolt.add_child(halo)
-	var light := OmniLight3D.new()
-	light.light_color = color
-	light.light_energy = 2.5
-	light.omni_range = 5.0
-	bolt.add_child(light)
-	add_child(bolt)
-	bolt.global_position = start
-	bolt.reset_physics_interpolation()
-	_bolts.append({"node": bolt, "dir": (target - start).normalized(), "life": BOLT_LIFE, "color": color})
 
 
 ## A glowing sphere that grows from `from` to `to` meters and fades over

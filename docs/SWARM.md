@@ -25,6 +25,7 @@ This follows the plan in [ENGINE.md](ENGINE.md): no physics body or script per e
 - **Solid grid.** A finer grid of 0.5 m cells keeps enemies out of obstacles; they slide along walls.
 - **Spatial hash.** Enemies are sorted by 1.5 m cell (one native sort), so each one only checks its neighbors to keep its spacing. Bodies closer than 0.8 m are also pushed straight apart, so dense crowds don't sink into each other. Spells use the same lookup for hit tests.
 - **Moving in groups.** Each enemy moves 30 times a second. With 120 physics ticks a second the enemies are split into 4 groups and one group moves each tick, so the work is spread evenly. Between moves they are drawn smoothly at whatever the frame rate is.
+- **What spells can do to them.** Besides blasts, beams and pulls, there are burns over time (Radiant Aura, Steam Jet, Undertow), a moving band that picks enemies up and carries them (Tidal Wave), slow zones (Quagmire's mud: the speed check is a short loop over the few zones down), and a decoy they chase instead of you (Mirage). While you are burrowed they can't touch you.
 - **One draw.** A single MultiMesh draws every enemy. The script writes all of their transforms into one buffer per frame.
 
 ## How it runs
@@ -71,7 +72,7 @@ Not measured yet: enemies that attack, enemy projectiles, more than one enemy ty
 | --- | --- |
 | `arena.tscn` | The sandbox scene: the same main.gd wiring as the time trial, plus the swarm. |
 | `level/arena.gd` | Builds the arena in code from the playground's materials, and tells the swarm where it can walk. |
-| `enemies/enemy_swarm.gd` | The swarm: state, flow field, spacing, hit tests for spells, drawing. |
+| `enemies/enemy_swarm.gd` | The swarm: state, flow field, spacing, drawing, and what spells can do to it: blasts, beams, pulls, burns over time, waves that carry enemies, mud that slows them, and decoys they chase instead of you. |
 | `enemies/enemy_settings.gd`, `enemies/enemy_default.tres` | The Enemies tuning page and its defaults. |
 | `ui/swarm_hud.gd` | The readout. |
 | `tests/swarm_bench.tscn` | The benchmark: `godot --headless --path game --fixed-fps 120 res://tests/swarm_bench.tscn` (add `-- --counts=250,500` to choose). |

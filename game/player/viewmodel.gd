@@ -112,7 +112,7 @@ func crystal_position() -> Vector3:
 
 func _update_crystal(delta: float) -> void:
 	_flash = maxf(_flash - delta * 3.0, 0.0)
-	var max_charges := player.settings.blink_charges
+	var max_charges := player.max_blink_charges()
 	var glow := 2.2 + sin(_time * 3.0) * 0.4 + _flash * 6.0
 	var tint := CRYSTAL_GLOW
 	var body := CRYSTAL_BODY

@@ -3,12 +3,17 @@ extends CharacterBody3D
 ## First-person wizard movement.
 ##
 ## Each physics tick reads one InputFrame and runs a small state machine:
-## GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE. All tuning lives in
-## MovementSettings. Feel effects (camera, staff, sound, HUD) listen to the
-## signals below instead of living in here, so this file stays about motion.
+## GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE, BURROW. All tuning
+## lives in MovementSettings. Feel effects (camera, staff, sound, HUD) listen
+## to the signals below instead of living in here, so this file stays about
+## motion.
 ##
-## Crafted spells that move you (Void Tether, Eclipse Step, Quake's slam)
-## arrive in the InputFrame like any other button and are handled here too.
+## Crafted spells that move you arrive in the InputFrame like any other button
+## and are carried out here: Void Tether, Eclipse Step, Quake's slam, Updraft,
+## Blast Jump, Steam Jet, Meteor Dive, Stone Spring, Burrow and Flash Step.
+## Their damage and the things they leave in the world (Stone Spring's pillar)
+## are SpellCombat's job, through the signals. The passive slot's movement
+## passives, Slipstream and Mirage, change slides and blinks here.
 
 signal jumped(kind: StringName) ## &"ground", &"air" or &"wall"
 signal landed(impact_speed: float)
@@ -27,15 +32,44 @@ signal eclipse_stepped(from: Vector3, to: Vector3)
 ## Quake goes off here: right away on the ground, or where you land after the
 ## slam when cast in the air. `impact_speed` is how fast you hit the ground.
 signal quake_released(at: Vector3, impact_speed: float)
+signal updraft_cast(at: Vector3)
+## Blast Jump went off under your feet at `at`.
+signal blast_jumped(at: Vector3)
+signal steam_jet_started
+signal meteor_dive_started(target: Vector3)
+## Meteor Dive hit the ground (or ran out of time in the air) at `at`.
+signal meteor_landed(at: Vector3, impact_speed: float)
+## Stone Spring launched you; its pillar rises from `base`, `height` tall.
+signal stone_spring_cast(base: Vector3, height: float)
+signal burrow_started(from: Vector3, to: Vector3)
+signal burrow_ended(at: Vector3)
+signal flash_step_started(direction: Vector3)
+signal flash_stepped(from: Vector3, to: Vector3)
 
-enum State { GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE }
+enum State { GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE, BURROW }
 enum SprintMode { HOLD, TOGGLE, ALWAYS }
 
-const STATE_NAMES: PackedStringArray = ["Ground", "Air", "Wall run", "Slide", "Blink", "Mantle", "Grapple"]
+const STATE_NAMES: PackedStringArray = ["Ground", "Air", "Wall run", "Slide", "Blink", "Mantle", "Grapple", "Burrow"]
 ## Spell ids (SpellBook) this file knows how to cast. Others are ignored here.
 const TETHER := &"void_tether"
 const ECLIPSE := &"eclipse_step"
 const QUAKE := &"quake"
+const UPDRAFT := &"updraft"
+const BLAST_JUMP := &"blast_jump"
+const STEAM_JET := &"steam_jet"
+const METEOR_DIVE := &"meteor_dive"
+const STONE_SPRING := &"stone_spring"
+const BURROW := &"burrow"
+const FLASH_STEP := &"flash_step"
+## Spells placed on the ground where you aim; their range is checked here.
+const QUAGMIRE := &"quagmire"
+const UNDERTOW := &"undertow"
+## Passives that change how you move.
+const SLIPSTREAM := &"slipstream"
+const MIRAGE := &"mirage"
+## Burrowing runs this far below the line between where you go under and
+## where you come up, which keeps your eyes just above the ground.
+const BURROW_DEPTH := 1.52
 ## Aimed spells ignore surfaces closer than this, such as the floor at your feet.
 const SPELL_MIN_RANGE := 2.5
 const RADIUS := 0.4
@@ -50,6 +84,9 @@ const KILL_Y := -60.0
 const WALLRUN_UP_DAMPING := 9.0
 ## Gentle pull toward the wall so curved walls keep you attached.
 const WALLRUN_STICK := 1.5
+## A mantle within this long of a wall stopping you still has the speed you
+## had before the bump to spend on the climb.
+const MANTLE_BUMP_MEMORY := 0.35
 
 @export var settings: MovementSettings
 ## Numbers for the spells the player carries out (Void Tether, Eclipse Step,
@@ -78,6 +115,13 @@ var sprinting := false
 var wall_normal := Vector3.ZERO
 ## The point Void Tether is reeling you toward.
 var grapple_anchor := Vector3.ZERO
+## The passive spell switched on (a SpellBook id, or empty). main.gd keeps it
+## in step with the crafter's passive slot.
+var passive: StringName = &""
+## True while burrowed: enemies can't touch you.
+var untouchable := false
+## Seconds of Steam Jet thrust left.
+var jet_left := 0.0
 var last_frame := InputFrame.new()
 
 var _jump_buffer := 0.0
@@ -93,12 +137,30 @@ var _blink_cooldown := 0.0
 var _blink_dir := Vector3.FORWARD
 var _blink_traveled := 0.0
 var _blink_entry_speed := 0.0
+## The BLINK state carries both the blink and Flash Step: how far, how fast
+## and at least how fast you leave it, which one it is, and where it began.
+var _dash_distance := 9.0
+var _dash_speed := 75.0
+var _dash_exit := 15.0
+var _dash_kind := &"blink"
+var _dash_from := Vector3.ZERO
+## Meteor Dive: on a fixed arc to its target, exploding on landing.
+var _diving := false
+var _dive_left := 0.0
+var _burrow_from := Vector3.ZERO
+var _burrow_to := Vector3.ZERO
+var _burrow_t := 0.0
+var _burrow_speed := 0.0
 var _slide_boost_cooldown := 0.0
 var _mantle_from := Vector3.ZERO
 var _mantle_to := Vector3.ZERO
 var _mantle_t := 0.0
 var _mantle_time := 0.25
 var _mantle_exit := Vector3.ZERO
+## Horizontal speed a wall took from you recently, and how much longer a
+## mantle may still use it.
+var _bump_speed := 0.0
+var _bump_left := 0.0
 var _sprint_toggled := false
 var _grapple_stuck := 0.0
 ## Quake was cast in the air: falling fast, and the blast goes off on landing.
@@ -138,7 +200,12 @@ func _ready() -> void:
 	_spawn = global_transform
 	_set_crouched(false)
 	air_jumps_left = settings.air_jumps
-	blink_charges = float(settings.blink_charges)
+	blink_charges = float(max_blink_charges())
+
+
+## Blink charges you can hold: one more with Mirage on.
+func max_blink_charges() -> int:
+	return settings.blink_charges + (1 if passive == MIRAGE else 0)
 
 
 # --- Input --------------------------------------------------------------------
@@ -225,6 +292,9 @@ func simulate(f: InputFrame, delta: float) -> void:
 		cast_spell(f.spell)
 	if f.blink_pressed and can_blink():
 		_start_blink()
+	if jet_left > 0.0:
+		_tick_jet(delta)
+	var speed_before := horizontal_velocity().length()
 	match state:
 		State.GROUND:
 			_tick_ground(delta)
@@ -240,6 +310,15 @@ func simulate(f: InputFrame, delta: float) -> void:
 			_tick_mantle(delta)
 		State.GRAPPLE:
 			_tick_grapple(delta)
+		State.BURROW:
+			_tick_burrow(delta)
+	# A wall just took speed from you: remember it for a mantle. Pressing on
+	# into the wall loses a little every tick, which must not keep an old,
+	# bigger bump alive.
+	if state != State.MANTLE and is_on_wall() and horizontal_velocity().length() < speed_before - 0.5:
+		if _bump_left <= 0.0 or speed_before >= _bump_speed:
+			_bump_speed = speed_before
+			_bump_left = MANTLE_BUMP_MEMORY
 	if global_position.y < KILL_Y:
 		respawn()
 
@@ -250,7 +329,8 @@ func _tick_timers(delta: float) -> void:
 	_wall_coyote = maxf(_wall_coyote - delta, 0.0)
 	_blink_cooldown = maxf(_blink_cooldown - delta, 0.0)
 	_slide_boost_cooldown = maxf(_slide_boost_cooldown - delta, 0.0)
-	var max_charges := float(settings.blink_charges)
+	_bump_left = maxf(_bump_left - delta, 0.0)
+	var max_charges := float(max_blink_charges())
 	if blink_charges < max_charges:
 		blink_charges = minf(blink_charges + delta / settings.blink_recharge_time, max_charges)
 	else:
@@ -391,7 +471,14 @@ func _jump_velocity(height: float) -> float:
 
 func _tick_air(delta: float) -> void:
 	var f := last_frame
-	if _jump_buffer > 0.0:
+	if _diving:
+		# A Meteor Dive flies its arc untouched; it goes off on landing, or
+		# in mid-air if something kept it from coming down.
+		_dive_left -= delta
+		if _dive_left <= 0.0:
+			_diving = false
+			meteor_landed.emit(global_position, -velocity.y)
+	elif _jump_buffer > 0.0:
 		if _coyote > 0.0:
 			_ground_jump()
 		elif _wall_coyote > 0.0:
@@ -399,20 +486,23 @@ func _tick_air(delta: float) -> void:
 		elif f.jump_pressed and air_jumps_left > 0 and not _about_to_land():
 			_air_jump()
 	var g := settings.gravity
-	if velocity.y < 0.0:
+	if velocity.y < 0.0 and not _diving:
 		g *= settings.fall_gravity_multiplier
-	velocity.y = maxf(velocity.y - g * delta, -settings.max_fall_speed)
-	_accelerate_air(_wish_dir(), delta)
+	if jet_left <= 0.0: # Steam Jet holds gravity off
+		velocity.y = maxf(velocity.y - g * delta, -settings.max_fall_speed)
+	if not _diving:
+		_accelerate_air(_wish_dir(), delta)
 	if crouched and not f.crouch_held and _body_fits(global_position, STAND_HEIGHT):
 		_set_crouched(false)
-	if _try_mantle(0.2, settings.mantle_max_height):
+	if not _diving and _try_mantle(0.2, settings.mantle_max_height):
 		return
 	var vy := velocity.y
 	move_and_slide()
 	if is_on_floor():
 		_land(-vy)
 		return
-	_try_start_wall_run()
+	if not _diving:
+		_try_start_wall_run()
 
 
 ## True when falling and the ground is close enough that a jump pressed now
@@ -425,22 +515,23 @@ func _about_to_land() -> bool:
 	return _height_above_ground(reach + 0.1) <= reach
 
 
-## Quake-style air control without speed gain: you can steer momentum,
-## and build up to air_speed, but never push past what you already had.
+## Source-style air acceleration (CGameMovement::AirAccelerate). Only the
+## part of your velocity along your input is pushed, and only up to
+## air_strafe_cap, so holding forward adds nothing once you are moving.
+## Strafe while turning the mouse the same way and that part stays near
+## zero, so every tick adds speed at right angles to your motion: you curve
+## and speed up. There is no speed limit, as in Source.
 func _accelerate_air(wish: Vector3, delta: float) -> void:
 	var amount := wish.length()
 	if amount < 0.01:
 		return
-	var h := horizontal_velocity()
-	var prev_speed := h.length()
 	var wish_dir := wish / amount
-	var wish_speed := settings.air_speed * amount
-	var add := clampf(wish_speed - h.dot(wish_dir), 0.0, settings.air_accel * delta)
-	h += wish_dir * add
-	var cap := maxf(prev_speed, wish_speed)
-	if h.length() > cap:
-		h = h.normalized() * cap
-	_set_hvel(h)
+	var wish_speed := settings.run_speed * amount
+	var h := horizontal_velocity()
+	var add := minf(settings.air_strafe_cap, wish_speed) - h.dot(wish_dir)
+	if add <= 0.0:
+		return
+	_set_hvel(h + wish_dir * minf(settings.air_strafe_accel * wish_speed * delta, add))
 
 
 func _air_jump() -> void:
@@ -451,7 +542,7 @@ func _air_jump() -> void:
 	if wish.length() > 0.2:
 		var h := horizontal_velocity()
 		var r := settings.double_jump_redirect
-		var speed := maxf(h.length(), settings.air_speed * wish.length())
+		var speed := maxf(h.length(), settings.double_jump_speed * wish.length())
 		var redirected := h.lerp(wish.normalized() * speed, r)
 		if redirected.length() > 0.01:
 			redirected = redirected.normalized() * lerpf(h.length(), speed, r)
@@ -463,6 +554,9 @@ func _land(impact_speed: float) -> void:
 	if _slamming:
 		_slamming = false
 		quake_released.emit(global_position, impact_speed)
+	if _diving:
+		_diving = false
+		meteor_landed.emit(global_position, impact_speed)
 	air_jumps_left = settings.air_jumps
 	_has_blocked_wall = false
 	_wall_coyote = 0.0
@@ -659,7 +753,8 @@ func _start_slide() -> void:
 	var h := horizontal_velocity()
 	var speed := h.length()
 	var dir := h / speed if speed > 0.1 else forward_dir()
-	if _slide_boost_cooldown <= 0.0:
+	# Slipstream: the boost has no cooldown.
+	if _slide_boost_cooldown <= 0.0 or passive == SLIPSTREAM:
 		speed = minf(speed + settings.slide_boost, maxf(speed, settings.slide_boost_max_speed))
 		_slide_boost_cooldown = settings.slide_boost_cooldown
 	_set_hvel(dir * speed)
@@ -685,7 +780,9 @@ func _tick_slide(delta: float) -> void:
 	var n := get_floor_normal() if is_on_floor() else Vector3.UP
 	var downhill := Vector3.DOWN - n * Vector3.DOWN.dot(n)
 	h += Vector3(downhill.x, 0.0, downhill.z) * settings.gravity * settings.slide_slope_gravity * delta
-	h = h.move_toward(Vector3.ZERO, settings.slide_friction * delta)
+	# Slipstream: no friction on flat ground, so the slide keeps its speed.
+	if not (passive == SLIPSTREAM and n.y > 0.98):
+		h = h.move_toward(Vector3.ZERO, settings.slide_friction * delta)
 	var wish := _wish_dir()
 	if wish.length() > 0.1 and h.length() > 0.5 and h.dot(wish) > 0.0:
 		var dir := h.normalized().slerp(wish.normalized(), clampf(settings.slide_steer * delta, 0.0, 1.0))
@@ -704,21 +801,34 @@ func _tick_slide(delta: float) -> void:
 # --- Blink --------------------------------------------------------------------
 
 func can_blink() -> bool:
-	return blink_charges >= 1.0 and _blink_cooldown <= 0.0 and state != State.BLINK and state != State.MANTLE
+	return blink_charges >= 1.0 and _blink_cooldown <= 0.0 and state != State.BLINK \
+		and state != State.MANTLE and state != State.BURROW
 
 
 func _start_blink() -> void:
 	blink_charges -= 1.0
 	_blink_cooldown = settings.blink_cooldown
-	_blink_dir = _blink_direction()
-	_blink_entry_speed = maxf(velocity.dot(_blink_dir), 0.0)
+	_dash(_blink_direction(), settings.blink_distance, settings.blink_duration, settings.blink_exit_speed, &"blink")
+	blink_started.emit(_blink_dir)
+
+
+## Enter the BLINK state: `distance` meters along `dir` in `duration`
+## seconds, stopping at walls, leaving at `exit_speed` or the speed you came
+## in with, whichever is faster. Blinks and Flash Step both use it.
+func _dash(dir: Vector3, distance: float, duration: float, exit_speed: float, kind: StringName) -> void:
+	_blink_dir = dir
+	_blink_entry_speed = maxf(velocity.dot(dir), 0.0)
 	_blink_traveled = 0.0
+	_dash_distance = distance
+	_dash_speed = distance / duration
+	_dash_exit = exit_speed
+	_dash_kind = kind
+	_dash_from = global_position
 	if state == State.WALL_RUN:
 		_block_wall(wall_normal, _wall_d)
 	if crouched and _body_fits(global_position, STAND_HEIGHT):
 		_set_crouched(false)
 	_change_state(State.BLINK)
-	blink_started.emit(_blink_dir)
 
 
 ## Forward (or no input) blinks where you look, clamped so you can blink up
@@ -734,20 +844,19 @@ func _blink_direction() -> Vector3:
 
 
 func _tick_blink(delta: float) -> void:
-	var speed := settings.blink_distance / settings.blink_duration
-	var remaining := settings.blink_distance - _blink_traveled
-	velocity = _blink_dir * minf(speed, remaining / delta)
+	var remaining := _dash_distance - _blink_traveled
+	velocity = _blink_dir * minf(_dash_speed, remaining / delta)
 	var before := global_position
 	move_and_slide()
 	var moved := global_position.distance_to(before)
 	_blink_traveled += moved
-	var blocked := moved < speed * delta * 0.2
-	if blocked or _blink_traveled >= settings.blink_distance - 0.01:
+	var blocked := moved < _dash_speed * delta * 0.2
+	if blocked or _blink_traveled >= _dash_distance - 0.01:
 		_end_blink()
 
 
 func _end_blink() -> void:
-	var exit_speed := maxf(settings.blink_exit_speed, _blink_entry_speed)
+	var exit_speed := maxf(_dash_exit, _blink_entry_speed)
 	var v := _blink_dir * exit_speed
 	v.y = clampf(v.y, -settings.blink_exit_max_up, settings.blink_exit_max_up)
 	velocity = v
@@ -755,6 +864,8 @@ func _end_blink() -> void:
 		_change_state(State.GROUND)
 	else:
 		_change_state(State.AIR)
+	if _dash_kind == &"flash":
+		flash_stepped.emit(_dash_from, global_position)
 
 
 # --- Mantle -------------------------------------------------------------------
@@ -814,8 +925,17 @@ func _start_mantle(target: Vector3, height: float, crouch_needed: bool) -> void:
 	_mantle_t = 0.0
 	_mantle_time = settings.mantle_duration * clampf(sqrt(height / settings.mantle_max_height), 0.5, 1.0)
 	var dir := Vector3(target.x - _mantle_from.x, 0.0, target.z - _mantle_from.z).normalized()
-	var keep := horizontal_velocity().length() * settings.mantle_speed_keep
-	_mantle_exit = dir * maxf(keep, settings.mantle_exit_speed)
+	# The climb is paid for out of your speed: the potential energy of the
+	# height mounted comes off your kinetic energy, v_out² = v_in² - 2·g·h.
+	# Grab the ledge near its top and you keep nearly all of it; grab it low
+	# and the climb eats most of it. Upward speed is not counted, so a jump
+	# timed to reach the lip pays less than one that grabs on the way up.
+	var approach := horizontal_velocity().length()
+	if _bump_left > 0.0:
+		approach = maxf(approach, _bump_speed)
+	_bump_left = 0.0
+	var cost := 2.0 * settings.gravity * height * settings.mantle_climb_cost
+	_mantle_exit = dir * sqrt(maxf(approach * approach - cost, 0.0))
 	velocity = Vector3.ZERO
 	if crouch_needed:
 		_set_crouched(true)
@@ -838,23 +958,40 @@ func _tick_mantle(delta: float) -> void:
 		_change_state(State.AIR)
 
 
-# --- Spells: Void Tether and Eclipse Step -------------------------------------
+# --- Spells -------------------------------------------------------------------
 
-## Can this spell be cast right now? Aimed spells need something in range.
+## Can this spell be cast right now? Aimed spells need something in range,
+## Burrow and Stone Spring need ground, and nothing that moves you works in
+## the middle of a mantle or a burrow.
 func can_cast_spell(spell_id: StringName) -> bool:
+	var busy := state == State.MANTLE or state == State.BURROW
 	match spell_id:
 		TETHER:
 			return not grapple_target().is_empty()
 		ECLIPSE:
 			return not eclipse_target().is_empty()
-		QUAKE:
-			return state != State.MANTLE
+		QUAKE, UPDRAFT, BLAST_JUMP, STEAM_JET:
+			return not busy
+		METEOR_DIVE:
+			return not busy and ground_target(spell_settings.meteor_range).is_finite()
+		STONE_SPRING:
+			return not busy and spring_base().is_finite()
+		BURROW:
+			return _on_ground() and burrow_exit().is_finite()
+		FLASH_STEP:
+			return not busy and state != State.BLINK
+		QUAGMIRE:
+			return ground_target(spell_settings.quag_range).is_finite()
+		UNDERTOW:
+			return ground_target(spell_settings.undertow_range).is_finite()
 	return true
 
 
 ## Cast a crafted spell. False if it has no movement logic here, or nothing
 ## to aim at.
 func cast_spell(spell_id: StringName) -> bool:
+	if not can_cast_spell(spell_id):
+		return false
 	match spell_id:
 		TETHER:
 			return _start_grapple()
@@ -862,7 +999,213 @@ func cast_spell(spell_id: StringName) -> bool:
 			return _eclipse_step()
 		QUAKE:
 			return _start_quake()
+		UPDRAFT:
+			return _updraft()
+		BLAST_JUMP:
+			return _blast_jump()
+		STEAM_JET:
+			return _steam_jet()
+		METEOR_DIVE:
+			return _meteor_dive()
+		STONE_SPRING:
+			return _stone_spring()
+		BURROW:
+			return _burrow()
+		FLASH_STEP:
+			_dash(_blink_direction(), spell_settings.flash_distance, spell_settings.flash_duration, settings.sprint_speed, &"flash")
+			flash_step_started.emit(_blink_dir)
+			return true
 	return false
+
+
+func _on_ground() -> bool:
+	return (state == State.GROUND or state == State.SLIDE) and is_on_floor()
+
+
+## True while a Meteor Dive is in flight.
+func is_diving() -> bool:
+	return _diving
+
+
+## Ready to be thrown: off a wall run (that wall stays blocked), standing up
+## if there is room, with no pending jump.
+func _prepare_launch() -> void:
+	if state == State.WALL_RUN:
+		_block_wall(wall_normal, _wall_d)
+	if crouched and _body_fits(global_position, STAND_HEIGHT):
+		_set_crouched(false)
+	_coyote = 0.0
+	_jump_buffer = 0.0
+
+
+## Wind throws you straight up to updraft_height above where you are. Your
+## horizontal speed is kept.
+func _updraft() -> bool:
+	_prepare_launch()
+	velocity.y = maxf(velocity.y, _jump_velocity(spell_settings.updraft_height))
+	_slamming = false
+	_change_state(State.AIR)
+	updraft_cast.emit(global_position)
+	return true
+
+
+## An explosion at your feet throws you where you look: at blast_speed, or
+## faster if you were already going faster that way, and always at least a
+## little upward. SpellCombat hurts the enemies where you stood.
+func _blast_jump() -> bool:
+	var at := global_position
+	_prepare_launch()
+	var dir := look_direction()
+	velocity = dir * maxf(spell_settings.blast_speed, velocity.dot(dir))
+	velocity.y = maxf(velocity.y, spell_settings.blast_min_up)
+	_slamming = false
+	_change_state(State.AIR)
+	blast_jumped.emit(at)
+	return true
+
+
+func _steam_jet() -> bool:
+	_prepare_launch()
+	jet_left = spell_settings.steam_duration
+	_slamming = false
+	steam_jet_started.emit()
+	return true
+
+
+## Steam Jet: steer your velocity toward where you look at steam_speed (a
+## little downward at most) with gravity held off, lifting off the ground if
+## you are on it. Paused while blinking, mantling or burrowing.
+func _tick_jet(delta: float) -> void:
+	jet_left = maxf(jet_left - delta, 0.0)
+	if state == State.BLINK or state == State.MANTLE or state == State.BURROW:
+		return
+	if state != State.AIR:
+		if state == State.WALL_RUN:
+			_block_wall(wall_normal, _wall_d)
+		velocity.y = maxf(velocity.y, 3.0)
+		_change_state(State.AIR)
+	var dir := look_direction()
+	dir.y = maxf(dir.y, -0.3)
+	velocity = velocity.move_toward(dir.normalized() * spell_settings.steam_speed, spell_settings.steam_accel * delta)
+
+
+## Leap on a fixed arc to the spot under the crosshair, arriving after
+## distance / meteor_speed seconds (meteor_min_time at least, so short dives
+## still arc up), and explode where you land.
+func _meteor_dive() -> bool:
+	var target := ground_target(spell_settings.meteor_range)
+	_prepare_launch()
+	var flat := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
+	var t := maxf(flat.length() / spell_settings.meteor_speed, spell_settings.meteor_min_time)
+	velocity = flat / t + Vector3.UP * (target.y - global_position.y + 0.5 * settings.gravity * t * t) / t
+	_slamming = false
+	_diving = true
+	_dive_left = t + 0.6
+	_change_state(State.AIR)
+	meteor_dive_started.emit(target)
+	return true
+
+
+## The floor under the crosshair within `reach`, for spells that land or
+## spread on the ground: a floor you aim at, or the floor in front of a wall
+## you aim at. Vector3.INF if you aim at the sky, a ceiling, or too far.
+func ground_target(reach: float) -> Vector3:
+	var hit := _view_ray(reach)
+	if hit.is_empty() or eye_position().distance_to(hit["position"]) < SPELL_MIN_RANGE:
+		return Vector3.INF
+	var p: Vector3 = hit["position"]
+	var n: Vector3 = hit["normal"]
+	if n.y > 0.7:
+		return p
+	if n.y < -0.3:
+		return Vector3.INF
+	var from := p + Vector3(n.x, 0.0, n.z).normalized() * 0.6
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 12.0, WORLD_MASK, _exclude)
+	var floor_hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if floor_hit.is_empty() or (floor_hit["normal"] as Vector3).y < 0.7:
+		return Vector3.INF
+	return floor_hit["position"]
+
+
+## The ground a Stone Spring pillar would rise from, or Vector3.INF if it is
+## further below your feet than the pillar is tall (plus a meter).
+func spring_base() -> Vector3:
+	var from := global_position + Vector3.UP * 0.1
+	var reach := spell_settings.spring_height + 1.1
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * reach, WORLD_MASK, _exclude)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or (hit["normal"] as Vector3).y < 0.7:
+		return Vector3.INF
+	return hit["position"]
+
+
+## A pillar bursts up under you (SpellCombat raises it) and throws you
+## forward and up.
+func _stone_spring() -> bool:
+	var base := spring_base()
+	_prepare_launch()
+	var fwd := forward_dir()
+	velocity = fwd * maxf(horizontal_velocity().dot(fwd), spell_settings.spring_forward) + Vector3.UP * spell_settings.spring_up
+	_slamming = false
+	_change_state(State.AIR)
+	stone_spring_cast.emit(base, spell_settings.spring_height)
+	return true
+
+
+## Where Burrow would come up: the farthest spot up to burrow_distance ahead,
+## in 1 m steps down to 4 m, with floor and room to stand. Vector3.INF if none.
+func burrow_exit() -> Vector3:
+	var fwd := forward_dir()
+	var space := get_world_3d().direct_space_state
+	var d := spell_settings.burrow_distance
+	while d >= 4.0:
+		var p := global_position + fwd * d
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 3.0, p + Vector3.DOWN * 4.0, WORLD_MASK, _exclude)
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.7:
+			var feet: Vector3 = (hit["position"] as Vector3) + Vector3.UP * 0.02
+			if _body_fits(feet, STAND_HEIGHT):
+				return feet
+		d -= 1.0
+	return Vector3.INF
+
+
+## Sink into the ground and travel to burrow_exit(), passing through
+## anything, with your eyes at ground level and enemies unable to touch you.
+func _burrow() -> bool:
+	_burrow_from = global_position
+	_burrow_to = burrow_exit()
+	_burrow_t = 0.0
+	_burrow_speed = horizontal_velocity().length()
+	jet_left = 0.0
+	_set_crouched(false)
+	untouchable = true
+	collision_layer = 0
+	collision_mask = 0
+	_change_state(State.BURROW)
+	burrow_started.emit(_burrow_from, _burrow_to)
+	return true
+
+
+func _tick_burrow(delta: float) -> void:
+	_burrow_t = minf(_burrow_t + delta / spell_settings.burrow_time, 1.0)
+	var p := _burrow_from.lerp(_burrow_to, smoothstep(0.0, 1.0, _burrow_t))
+	# Dip under at the start, come back up at the end.
+	var under := clampf(minf(_burrow_t, 1.0 - _burrow_t) / 0.15, 0.0, 1.0)
+	p.y -= BURROW_DEPTH * under
+	global_position = p
+	velocity = Vector3.ZERO
+	if _burrow_t < 1.0:
+		return
+	global_position = _burrow_to
+	collision_layer = 2
+	collision_mask = WORLD_MASK
+	untouchable = false
+	var dir := (_burrow_to - _burrow_from) * Vector3(1.0, 0.0, 1.0)
+	dir = dir.normalized() if dir.length_squared() > 0.01 else forward_dir()
+	velocity = dir * maxf(_burrow_speed, settings.run_speed) + Vector3.UP * spell_settings.burrow_pop
+	_change_state(State.AIR)
+	burrow_ended.emit(_burrow_to)
 
 
 ## On the ground the blast goes off right away. In the air you slam down
@@ -892,7 +1235,7 @@ func look_direction() -> Vector3:
 ## Where Void Tether would latch: the first surface along your view within
 ## range, as {position, normal}, or {} if there is none.
 func grapple_target() -> Dictionary:
-	if state == State.MANTLE:
+	if state == State.MANTLE or state == State.BURROW:
 		return {}
 	var hit := _view_ray(spell_settings.tether_range)
 	if hit.is_empty() or eye_position().distance_to(hit["position"]) < SPELL_MIN_RANGE:
@@ -962,7 +1305,7 @@ func _tick_grapple(delta: float) -> void:
 ## its top to land on top, at any other wall to arrive in front of it, or at
 ## open air to arrive in mid-air at full range.
 func eclipse_target() -> Dictionary:
-	if state == State.MANTLE:
+	if state == State.MANTLE or state == State.BURROW:
 		return {}
 	var from := eye_position()
 	var dir := look_direction()
@@ -1068,9 +1411,11 @@ func _change_state(next: State) -> void:
 	var previous := state
 	state = next
 	state_time = 0.0
-	# A wall run, blink, mantle or tether in the middle of a slam calls it off.
+	# A wall run, blink, mantle or tether in the middle of a slam or a Meteor
+	# Dive calls it off.
 	if next != State.AIR and next != State.GROUND and next != State.SLIDE:
 		_slamming = false
+		_diving = false
 	match previous:
 		State.SLIDE:
 			slide_ended.emit()
@@ -1140,12 +1485,18 @@ func teleport(xf: Transform3D) -> void:
 	velocity = Vector3.ZERO
 	_set_crouched(false)
 	_change_state(State.AIR)
-	blink_charges = float(settings.blink_charges)
+	blink_charges = float(max_blink_charges())
 	air_jumps_left = settings.air_jumps
 	_jump_buffer = 0.0
 	_coyote = 0.0
 	_wall_coyote = 0.0
 	_has_blocked_wall = false
 	_slamming = false
+	_diving = false
+	_bump_left = 0.0
+	jet_left = 0.0
+	untouchable = false
+	collision_layer = 2
+	collision_mask = WORLD_MASK
 	reset_physics_interpolation()
 	respawned.emit()

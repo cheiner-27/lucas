@@ -2,7 +2,7 @@
 
 A wizard bullet heaven with slick movement: a first-person roguelite where you buildcraft spells across five schools of magic and clear screens full of enemies, moving like Mirror's Edge.
 
-This repository currently holds the **movement prototype**: a sky-island playground with a nine-ring time trial built around sprinting, sliding, wall running, double jumping, blinking and mantling. On top of it sit three **spell crafting input prototypes**, a proposed spell list for review, and six working spells: a grapple, an aimed teleport and four damage spells ([docs/SPELLS.md](docs/SPELLS.md)). A **swarm sandbox** puts hundreds of enemies in an arena to see how the game runs with them ([docs/SWARM.md](docs/SWARM.md)). It is made in **Godot 4.7** (why: [docs/ENGINE.md](docs/ENGINE.md)) and also runs on Godot 4.5.
+This repository currently holds the **movement prototype**: a sky-island playground with a nine-ring time trial built around sprinting, sliding, wall running, double jumping, blinking and mantling. On top of it sit three **spell crafting input prototypes**, and a proposed spell list for review whose 21 spells all work, from a grapple and a teleport to whirlpools, turrets and chain explosions ([docs/SPELLS.md](docs/SPELLS.md)). A **swarm sandbox** puts hundreds of enemies in an arena to see how the game runs with them ([docs/SWARM.md](docs/SWARM.md)). It is made in **Godot 4.7** (why: [docs/ENGINE.md](docs/ENGINE.md)) and also runs on Godot 4.5.
 
 ## Play it
 
@@ -16,7 +16,7 @@ Controls, every move, tuning and tests: [docs/MOVEMENT.md](docs/MOVEMENT.md). Sp
 
 ```sh
 godot --headless --path game --import                                       # once per fresh clone (the editor does this for you)
-godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 49 movement, spell and swarm tests
+godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 68 movement, spell and swarm tests
 godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn    # a bot runs the whole course
 godot --headless --path game --fixed-fps 120 res://tests/swarm_bench.tscn   # what 100 to 2000 enemies cost
 ```

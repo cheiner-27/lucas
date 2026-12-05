@@ -100,8 +100,6 @@ func _draw() -> void:
 
 func _on_spell_created(spell: Dictionary) -> void:
 	var sub := "passive switched on" if SpellBook.is_passive(spell) else SpellBook.tag(spell)
-	if not SpellBook.is_built(spell):
-		sub += "   (stand-in effect)"
 	show_toast(str(spell["name"]).to_upper(), sub, SpellBook.color_of(spell))
 
 
@@ -231,7 +229,6 @@ func _draw_mix_menu() -> void:
 		_text(Vector2(rx, slots_y + 30.0), "type 1 to 3 digits", 14, UiTheme.DIM)
 	var list_y := slots_y + 92.0
 	_text(Vector2(x, list_y), "YOUR SPELLS", 13, UiTheme.CYAN)
-	_text(Vector2(x + 128.0, list_y), "LIVE = built, the rest are stand-ins", 12, UiTheme.DIM)
 	_draw_recipe_rows(spells, Vector2(x, list_y + 10.0), rect.size.x - 40.0, row_h, 1.0)
 
 
@@ -370,9 +367,6 @@ func _draw_recipe_rows(spells: Array[Dictionary], origin: Vector2, width: float,
 		var name_x := origin.x + r * 6.0 + 18.0
 		var name_col := SpellBook.color_of(spell).lightened(0.25)
 		_text(Vector2(name_x, mid + 6.0), str(spell["name"]), 16, Color(name_col, a))
-		if SpellBook.is_built(spell):
-			var w := _font.get_string_size(str(spell["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-			_text(Vector2(name_x + w + 8.0, mid + 5.0), "LIVE", 11, Color(UiTheme.ACCENT, a), 3)
 		_text(Vector2(origin.x, mid + 5.0), SpellBook.tag(spell), 12, Color(UiTheme.DIM, a), 0, HORIZONTAL_ALIGNMENT_RIGHT, width)
 
 

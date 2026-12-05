@@ -3,9 +3,10 @@ extends Node
 ## Procedural spell sounds, synthesized at startup like MovementAudio: a pluck
 ## per press (pitched by kit slot), a buzz when a code fizzles or an aimed
 ## spell has nothing to aim at, a whoosh or swell when a spell is created,
-## soft ticks for the menus, and the built spells: a tether zap and snap, the
-## teleport, explosions for Fireball and Black Hole, a beam for Sunlance and
-## a ground thump for Quake.
+## soft ticks for the menus, and a sound for every spell: zaps, explosions,
+## thumps, a rush of wind (Updraft, Meteor Dive, Undertow), a hiss (Steam
+## Jet), splashes (Tidal Wave, Quagmire), crystal chimes and pings (Crystal
+## Sentry), and smaller bursts for Kindled Souls and Mirage's decoys.
 
 const RATE := 22050
 ## Semitones for kit slots 1 to 4, so codes play little tunes.
@@ -14,6 +15,7 @@ const SLOT_STEPS: Array[int] = [0, 3, 7, 10]
 var crafter: SpellCrafter
 var player: Player
 var combat: SpellCombat
+var passives: SpellPassives
 
 var _players: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
@@ -31,6 +33,11 @@ func _ready() -> void:
 	_add("teleport", _make_teleport(), 2, -8.0)
 	_add("boom", _make_boom(), 4, -6.0)
 	_add("thump", _make_thump(), 2, -4.0)
+	_add("whoosh", _make_whoosh(), 2, -7.0)
+	_add("hiss", _make_hiss(), 1, -11.0)
+	_add("splash", _make_splash(), 2, -7.0)
+	_add("soul", _make_boom(), 4, -14.0)
+	_add("ping", _make_tick(), 3, -18.0)
 	crafter.rune_entered.connect(func(slot: int) -> void:
 		_play("rune", 1.0, pow(2.0, SLOT_STEPS[slot % SLOT_STEPS.size()] / 12.0)))
 	crafter.fizzled.connect(func() -> void: _play("fizzle"))
@@ -43,12 +50,31 @@ func _ready() -> void:
 	player.grapple_ended.connect(func() -> void: _play("ready", 0.5, 2.0))
 	player.eclipse_stepped.connect(func(_from: Vector3, _to: Vector3) -> void:
 		_play("teleport", 1.0, _rng.randf_range(0.95, 1.05)))
+	player.updraft_cast.connect(func(_at: Vector3) -> void: _play("whoosh", 1.0, 1.1))
+	player.steam_jet_started.connect(func() -> void: _play("hiss"))
+	player.meteor_dive_started.connect(func(_t: Vector3) -> void: _play("whoosh", 0.9, 0.7))
+	player.stone_spring_cast.connect(func(_b: Vector3, _h: float) -> void: _play("thump", 0.8, 1.45))
+	player.burrow_started.connect(func(_f: Vector3, _t: Vector3) -> void: _play("thump", 0.7, 0.55))
+	player.flash_step_started.connect(func(_d: Vector3) -> void: _play("zap", 1.0, 2.3))
 	if combat:
 		combat.fireball_exploded.connect(func(_at: Vector3, _hits: int) -> void:
 			_play("boom", 1.0, _rng.randf_range(0.9, 1.1)))
 		combat.black_hole_imploded.connect(func(_at: Vector3, _hits: int) -> void: _play("boom", 1.0, 0.6))
 		combat.quake_hit.connect(func(_at: Vector3, _radius: float, _hits: int) -> void:
 			_play("thump", 1.0, _rng.randf_range(0.95, 1.05)))
+		combat.exploded.connect(_on_exploded)
+		combat.wave_launched.connect(func(_at: Vector3) -> void: _play("splash", 1.0, 1.0))
+		combat.wave_broke.connect(func(_at: Vector3) -> void: _play("splash", 0.6, 0.75))
+		combat.pool_placed.connect(func(id: StringName, _at: Vector3) -> void:
+			if id == &"undertow":
+				_play("whoosh", 0.8, 0.5)
+			else:
+				_play("splash", 0.9, 0.55))
+		combat.sentry_planted.connect(func(_at: Vector3) -> void: _play("ready", 0.8, 1.5))
+		combat.sentry_fired.connect(func(_a: Vector3, _b: Vector3) -> void: _play("ping", 1.0, _rng.randf_range(1.9, 2.2)))
+	if passives:
+		passives.soul_burst.connect(func(_at: Vector3, _hits: int) -> void: _play("soul", 1.0, _rng.randf_range(1.4, 1.8)))
+		passives.decoy_spawned.connect(func(_at: Vector3) -> void: _play("teleport", 0.6, 1.6))
 
 
 func _exit_tree() -> void:
@@ -56,10 +82,30 @@ func _exit_tree() -> void:
 		(child as AudioStreamPlayer).stop()
 
 
+## Spells with their own sounds play them when they happen (above); the rest
+## get one here when cast.
+const OWN_SOUNDS: Array[StringName] = [
+	&"void_tether", &"eclipse_step", &"quake", &"updraft", &"blast_jump", &"steam_jet",
+	&"meteor_dive", &"stone_spring", &"burrow", &"flash_step",
+	&"tidal_wave", &"quagmire", &"undertow", &"crystal_sentry",
+]
+
+
+func _on_exploded(id: StringName, _at: Vector3, _hits: int) -> void:
+	match id:
+		&"meteor_dive":
+			_play("boom", 1.0, 0.8)
+			_play("thump", 0.8, 0.9)
+		&"burrow":
+			_play("thump", 1.0, 0.75)
+		_:
+			_play("boom", 1.0, 1.25)
+
+
 func _on_spell_created(spell: Dictionary) -> void:
+	if OWN_SOUNDS.has(spell["id"]):
+		return
 	match spell["id"]:
-		Player.TETHER, Player.ECLIPSE, Player.QUAKE:
-			return # their own sounds play when the player carries them out
 		&"sunlance":
 			_play("zap", 1.0, 1.8)
 		&"black_hole":
@@ -209,6 +255,52 @@ func _make_boom() -> AudioStreamWAV:
 		phase += TAU * lerpf(110.0, 38.0, minf(t / 0.5, 1.0)) / RATE
 		var env := minf(t / 0.004, 1.0) * exp(-t * 6.0)
 		out[i] = (lp * 1.4 + sin(phase) * 0.9) * env * 0.8
+	return _wav(out)
+
+
+## Wind: a rush of noise that sweeps up and fades.
+func _make_whoosh() -> AudioStreamWAV:
+	var n := int(0.7 * RATE)
+	var out := _buffer(n)
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var k := t / 0.7
+		lp += _coef(lerpf(400.0, 2600.0, sqrt(k))) * (_rng.randf_range(-1.0, 1.0) - lp)
+		lp2 += _coef(140.0) * (lp - lp2)
+		var env := sin(PI * minf(k * 1.4, 1.0)) * (1.0 - k)
+		out[i] = (lp - lp2) * env * 1.6
+	return _wav(out)
+
+
+## Steam: a bright hiss that holds, then tails off.
+func _make_hiss() -> AudioStreamWAV:
+	var n := int(1.3 * RATE)
+	var out := _buffer(n)
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += _coef(7000.0) * (_rng.randf_range(-1.0, 1.0) - lp)
+		lp2 += _coef(1500.0) * (lp - lp2)
+		var env := minf(t / 0.03, 1.0) * (1.0 - smoothstep(1.0, 1.3, t)) * (0.85 + 0.15 * sin(t * 40.0))
+		out[i] = (lp - lp2) * env * 1.4
+	return _wav(out)
+
+
+## Water: a low burst of noise that rolls off, with a short bubbling tail.
+func _make_splash() -> AudioStreamWAV:
+	var n := int(0.8 * RATE)
+	var out := _buffer(n)
+	var lp := 0.0
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += _coef(lerpf(2400.0, 500.0, minf(t / 0.6, 1.0))) * (_rng.randf_range(-1.0, 1.0) - lp)
+		phase += TAU * (180.0 + 90.0 * sin(t * 55.0)) / RATE
+		var env := minf(t / 0.01, 1.0) * exp(-t * 4.5)
+		out[i] = (lp * 1.5 + sin(phase) * 0.25 * exp(-t * 8.0)) * env
 	return _wav(out)
 
 

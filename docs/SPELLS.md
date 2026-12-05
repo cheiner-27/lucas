@@ -1,6 +1,6 @@
 # Spell crafting
 
-**Status:** the spell list below is a proposal for review. Six spells are built: two movement spells, **Void Tether** (the grapple) and **Eclipse Step** (an aimed teleport), and four damage spells, **Fireball**, **Sunlance**, **Quake** and **Black Hole**, which you can try on enemies in the swarm sandbox ([SWARM.md](SWARM.md)). The other 15 play a stand-in effect until the list is agreed. The three ways of typing a code are all playable.
+**Status:** all 21 spells work, so any kit has something to experiment with. Try the attacks on the enemies in the swarm sandbox ([SWARM.md](SWARM.md)). The list itself is still a proposal: names, numbers and rules are open (see the decisions below). The three ways of typing a code are all playable.
 
 ## How crafting works
 
@@ -8,66 +8,57 @@
 - **Kit:** at the start of a run you pick 4 of them. The order you pick them in sets their keys: 1, 2, 3, 4 for the number code, and up, right, down, left for the radial and the arrow keys.
 - **Code:** one to three presses, each adding an element from your kit. **Left click confirms**, casting whatever the code makes at that moment, so a pair spell needs only its two elements.
 - **The spell stays in hand.** After a cast, a left click with no code typed casts the same spell again. Typing a new code and clicking swaps it.
-- **Cooldowns.** Each spell has its own cooldown, shown as a sweep around the crosshair ring and as "READY IN 0.4 s". A click during it is refused. Spells that are not built yet share a 0.5 s cooldown.
+- **Cooldowns.** Each spell has its own cooldown, shown as a sweep around the crosshair ring and as "READY IN 0.4 s". A click during it is refused. Switching a passive on has a 0.5 s cooldown.
 - **What a code makes** depends only on which elements are in it:
   - One element (pressed once or more) makes that element's **pure spell**. Fire is Fireball.
   - Two different elements, in any order or amount, make their **pair spell**. Fire, Air and Air, Fire are both Blast Jump.
   - Three different elements make nothing yet, and fizzle when clicked (see the decisions below).
 - A fourth press starts a new code.
 - **Active** spells fire on the click. **Passive** spells stay on: you have one passive slot, and casting another passive replaces it.
-- **Aimed** spells (Void Tether and Eclipse Step) need something in range under the crosshair. With nothing in range the click is refused and the code is kept, so you can aim and click again.
+- **Aimed** spells (Void Tether, Eclipse Step, Meteor Dive, Quagmire and Undertow) need something in range under the crosshair. With nothing in range the click is refused and the code is kept, so you can aim and click again. Burrow and Stone Spring need ground (see below) and are refused the same way.
 
 So any kit can make 10 spells: 4 pure spells and 6 pair spells.
 
-## The built spells
+## The spells
 
-| Spell | Code | What it does | How to use it |
-| --- | --- | --- | --- |
-| **Void Tether** | Air + Dark | Latches onto the surface under the crosshair, up to 35 m away, and reels you in: a 9 m/s kick toward the anchor, then pulling up to 26 m/s, with sideways drift fading out and a quarter of normal gravity. It ends when you arrive (popping you up 5 m/s to clear a ledge lip), after 2 s, if you get snagged, or when you crouch. | Jump to let go early: you keep all your speed and get a 6 m/s hop. Your double jump is refilled when the tether latches. Hold W as you arrive at a ledge and the mantle takes over. |
-| **Eclipse Step** | Light + Dark | Teleports you to the spot under the crosshair, up to 25 m away, keeping your speed. Aim at a floor to stand on it; at a wall up to 1.6 m below its top to land on top of it; at a taller wall to arrive on the floor in front of it; at open sky to arrive in mid-air. If the body doesn't fit where you aim, it backs off along your line of sight until it does. | A marker shows where you would arrive: a ring, a body-sized column and a beam of light. Use it to cross gaps, climb onto ledges, or keep a slide going somewhere else. |
-| **Fireball** | Fire | A bolt flies at 38 m/s to whatever is under the crosshair and explodes on the first wall or enemy it meets: 45 damage in a 4 m blast, falling off to half at the edge, knocking enemies back. 0.6 s cooldown. | The everyday attack. Basic enemies have 30 health, so the middle of the blast kills. |
-| **Sunlance** | Light | An instant beam along the crosshair, out to 40 m or the first wall: 70 damage to every enemy within 1 m of the line. 1.2 s cooldown. | Line up a column of enemies and go through all of them. |
-| **Quake** | Ground | On the ground: 50 damage in an 8 m blast around you, throwing enemies back and up. In the air: you slam down at 32 m/s first, and the blast grows with how hard you land (+0.12 m per m/s). 3 s cooldown. | Jump, cast it at the top, and land in the middle of a crowd. |
-| **Black Hole** | Dark | An orb drifts forward at 9 m/s, stopping at walls, and drags every enemy within 9 m toward it for 3 s, hurting the ones close in. Then it implodes: 90 damage in 5 m. 6 s cooldown. | Pull a spread-out swarm into a knot, then follow up with Fireball or Quake. |
-
-While your code makes one of them, a marker shows the target: an orb where the tether would latch, or the arrival marker for the teleport. The crosshair says **NO TARGET IN RANGE** when there is nothing to aim at.
-
-**Tuning:** press F1 and open the **Spells** tab (Movement and, in the sandbox, Enemies have their own tabs). Every built spell has its own group there, cooldown included, and changes apply while you play. "Copy .tres" copies the changes in the format of `spells/spell_default.tres`, which holds the defaults.
-
-## The list
-
-Numbers are starting guesses for tuning. For scale: blink is 9 m, a jump is 1.4 m, sprint is 12 m/s. **Built** marks the six that work.
+Numbers are the defaults in `spells/spell_settings.gd`; every one is on the Spells tuning page. For scale: blink is 9 m, a jump is 1.4 m, sprint is 12 m/s, and basic enemies have 30 health.
 
 ### Pure spells (one element)
 
 | Code | Spell | Type | What it does |
 | --- | --- | --- | --- |
-| Fire | Fireball | Active, attack | **Built.** A bolt that explodes where it hits, 4 m blast. |
-| Water | Tidal Wave | Active, attack | A 6 m wide wave rolls 20 m forward, shoving enemies back. |
-| Ground | Quake | Active, attack | **Built.** A shockwave around you (8 m) knocks enemies down. Cast in the air, you slam down first. |
-| Air | Updraft | Active, movement | A column of wind throws you about 9 m straight up. You keep your horizontal speed. |
-| Light | Sunlance | Active, attack | **Built.** A beam that pierces everything in a line, out to 40 m. |
-| Dark | Black Hole | Active, attack | **Built.** A slow orb that pulls enemies into a knot for 3 s, then implodes. |
+| Fire | **Fireball** | Active, attack | A bolt flies at 38 m/s to whatever is under the crosshair and explodes on the first wall or enemy: 45 damage in a 4 m blast (half at the edge), knocking enemies back. 0.6 s cooldown. The everyday attack: the middle of the blast kills. |
+| Water | **Tidal Wave** | Active, attack | A 6 m wide wave rolls 20 m forward at 16 m/s. Enemies it meets are picked up and carried along with it, taking 30 damage a second. It breaks on walls. 2.5 s cooldown. Push a crowd away, or into a line for Sunlance. |
+| Ground | **Quake** | Active, attack | On the ground: 50 damage in an 8 m blast around you, throwing enemies back and up. In the air you slam down at 32 m/s first, and the blast grows with how hard you land (+0.12 m per m/s). 3 s cooldown. |
+| Air | **Updraft** | Active, movement | Wind throws you 9 m straight up, from the ground or in mid-air. You keep your horizontal speed. 2 s cooldown. |
+| Light | **Sunlance** | Active, attack | An instant beam along the crosshair, out to 40 m or the first wall: 70 damage to every enemy within 1 m of the line. 1.2 s cooldown. |
+| Dark | **Black Hole** | Active, attack | An orb drifts forward at 9 m/s, stopping at walls, and drags every enemy within 9 m toward it for 3 s, hurting the ones close in. Then it implodes: 90 damage in 5 m. 6 s cooldown. |
 
 ### Pair spells (two elements, any order)
 
 | Code | Spell | Type | What it does |
 | --- | --- | --- | --- |
-| Fire + Water | Steam Jet | Active, movement | A jet-pack burst: 1.2 s of thrust toward where you look (about 16 m/s), scalding what you pass over. |
-| Fire + Ground | Meteor Dive | Active, movement | Dive at a spot you aim at, up to 30 m away, and explode on landing. From the ground it is a leaping slam. |
-| Fire + Air | Blast Jump | Active, movement | An explosion under your feet throws you toward where you look at about 20 m/s and hurts enemies where you stood. |
-| Fire + Light | Radiant Aura | Passive, attack | Enemies near you burn. The aura grows with your speed: 3 m standing still, 7 m at 20 m/s. |
-| Fire + Dark | Kindled Souls | Passive, attack | Enemies you kill explode, so a swarm burns in chains. |
-| Water + Ground | Quagmire | Active, attack | Turns a 7 m patch into mud for 6 s. Enemies in it move 60% slower. |
-| Water + Air | Slipstream | Passive, movement | Slides keep their speed on flat ground and the slide boost has no cooldown. Sliding into enemies knocks them aside. |
-| Water + Light | Mirage | Passive, movement | One extra blink charge. Each blink leaves a decoy that enemies chase for 2 s. |
-| Water + Dark | Undertow | Active, attack | A whirlpool where you aim drags enemies to its center for 4 s and hurts them while they are in it. |
-| Ground + Air | Stone Spring | Active, movement | A pillar bursts up under you and launches you forward and up. It stays for 5 s and you can wall run on it. |
-| Ground + Light | Crystal Sentry | Active, attack | Plant a crystal that shoots light bolts at the nearest enemy for 10 s. |
-| Ground + Dark | Burrow | Active, movement | Sink into the ground and come up 15 m ahead, untouchable while under. Bursting out knocks enemies up. |
-| Air + Light | Flash Step | Active, movement | Dash 15 m in a straight line, through enemies, hurting them. You leave at sprint speed or faster. |
-| Air + Dark | Void Tether | Active, movement | **Built.** A grapple: see above. |
-| Light + Dark | Eclipse Step | Active, movement | **Built.** An aimed teleport: see above. |
+| Fire + Water | **Steam Jet** | Active, movement | 1.2 s of thrust toward where you look, up to 16 m/s and no more than a little downward, with gravity held off; it lifts you off the ground. The exhaust under and behind you scalds enemies within 2.5 m for 45 a second. 3 s cooldown. |
+| Fire + Ground | **Meteor Dive** | Active, movement | Aim at a spot up to 30 m away and you leap there on an arc (24 m/s across, at least 0.45 s, so short dives still arc up), then explode on landing: 60 damage in 5 m with knockback. While you aim, a ring shows the blast. The dive is committed: no steering, mantles or wall runs on the way. 4 s cooldown. |
+| Fire + Air | **Blast Jump** | Active, movement | An explosion at your feet throws you where you look at 20 m/s (or faster, if you were already going faster that way), always at least 6 m/s upward. Enemies where you stood take 35 in a 4 m blast. 2.5 s cooldown. Look up for a rocket jump, level for a long dash. |
+| Fire + Light | **Radiant Aura** | Passive, attack | Enemies near you burn for 15 a second. The aura grows with your speed: 3 m standing still, 7 m at 20 m/s. A ring on the ground shows its size. |
+| Fire + Dark | **Kindled Souls** | Passive, attack | Every enemy you kill explodes 0.12 s later: 30 damage in 3 m, half at the edge. Kills from those explosions explode too, so wounded crowds burn in chains. |
+| Water + Ground | **Quagmire** | Active, attack | Aim at the ground up to 30 m away: a 7 m mud pool for 6 s. Enemies in it move 60% slower. While you aim, a ring shows the pool. 5 s cooldown. |
+| Water + Air | **Slipstream** | Passive, movement | Slides lose no speed on flat ground (slopes still pull), and the slide boost has no cooldown, so crouch again to top a slide up. Enemies within 1.6 m of a slide are knocked aside and take 60 a second. |
+| Water + Light | **Mirage** | Passive, movement | One extra blink charge (3 in all). Each blink leaves a decoy where it began, and enemies chase the decoy instead of you for 2 s. |
+| Water + Dark | **Undertow** | Active, attack | Aim at the ground up to 30 m away: a whirlpool reaching 8 m out, for 4 s, that drags enemies to its middle at 8 m/s and hurts everything in it for 15 a second. While you aim, a ring shows it. 6 s cooldown. |
+| Ground + Air | **Stone Spring** | Active, movement | A stone pillar, 2.4 m wide and 3 m tall, bursts up under you and throws you forward (10 m/s, or faster if you were already going faster) and up (14 m/s). It stands for 5 s: land on it, mantle it, or wall run and wall jump off its sides. Needs ground within 4 m below you. 4 s cooldown. |
+| Ground + Light | **Crystal Sentry** | Active, attack | Plants a crystal 2 m in front of you that shoots the nearest enemy it can see within 25 m every 0.35 s, for 20 damage, for 10 s. Two at most: a third makes the oldest crumble. 8 s cooldown. |
+| Ground + Dark | **Burrow** | Active, movement | From the ground: sink in and come up 15 m ahead (or the farthest spot from 4 m out with room to stand) 0.45 s later, passing through anything with your eyes at ground level. Enemies can't touch you while you are under. You burst out with a hop: 30 damage in 4 m, throwing enemies 10 m/s up. While you aim, a ring shows where you will come up. 4 s cooldown. |
+| Air + Light | **Flash Step** | Active, movement | A 15 m dash in 0.15 s, where you look (the blink's direction rules), straight through enemies: 40 damage to every enemy within 1.5 m of your path. It stops at walls, leaves you at sprint speed or faster, and does not use blink charges. 2.5 s cooldown. |
+| Air + Dark | **Void Tether** | Active, movement | Latches onto the surface under the crosshair, up to 35 m away, and reels you in: a 9 m/s kick toward the anchor, then pulling up to 26 m/s, with sideways drift fading out and a quarter of normal gravity. It ends when you arrive (popping you up 5 m/s to clear a ledge lip), after 2 s, if you get snagged, or when you crouch. Jump to let go early: you keep all your speed and get a 6 m/s hop. Your double jump is refilled when the tether latches. 0.75 s cooldown. |
+| Light + Dark | **Eclipse Step** | Active, movement | Teleports you to the spot under the crosshair, up to 25 m away, keeping your speed. Aim at a floor to stand on it; at a wall up to 1.6 m below its top to land on top of it; at a taller wall to arrive on the floor in front of it; at open sky to arrive in mid-air. If the body doesn't fit where you aim, it backs off along your line of sight until it does. A ring, a body-sized column and a beam show where you would arrive. 1.5 s cooldown. |
+
+While your code makes an aimed spell, a marker shows the target: an orb where the tether would latch, the arrival marker for the teleport, or a ring on the ground for Meteor Dive, Quagmire, Undertow and Burrow. The crosshair says **NO TARGET IN RANGE** when there is nothing to aim at.
+
+**Not done yet:** enemies walk through Stone Spring's pillar (their map of walls is fixed when the level loads), and Kindled Souls only chains through enemies that are already hurt, because its blast falls off to half at the edge. Mud and whirlpools only matter on the ground, where the enemies are.
+
+**Tuning:** press F1 and open the **Spells** tab (Movement and, in the sandbox, Enemies have their own tabs). Every spell has its own group there, cooldown included, and changes apply while you play. "Copy .tres" copies the changes in the format of `spells/spell_default.tres`, which holds the defaults.
 
 ### Balance at a glance
 
@@ -98,13 +89,13 @@ Three ways to type a code, to find out which feels best. Switch between them wit
 
 **Radial sensitivity.** A pick needs the mouse movement that would turn your view 14 degrees at your mouse sensitivity (about 200 counts at the default 0.07), so it feels the same at any mouse DPI. After each pick the mouse is ignored for 0.15 s, so the end of a flick cannot pick again in the next wheel. Both numbers are constants at the top of `spells/spell_crafter.gd`.
 
-In every prototype, the crosshair shows what a left click would cast (the code being typed, or else the spell in hand, with its cooldown) and the staff crystal takes that spell's color. The kit bar at the bottom left shows the spell in hand and the passive. Casting a spell that is not built yet plays a stand-in: a bolt for attacks, a ring at your feet for movement, and a passive fills the passive slot shown at the bottom left.
+In every prototype, the crosshair shows what a left click would cast (the code being typed, or else the spell in hand, with its cooldown) and the staff crystal takes that spell's color. The kit bar at the bottom left shows the spell in hand and the passive.
 
 Gamepad (mapped, but not yet tried with a controller): the left bumper opens the mix menu (A) or the radial (B), the D-pad types the code (A and C) or picks in the radial (B, which also takes the right stick), and the right trigger casts.
 
 ## Tests
 
-`tests/test_runner.gd` has 19 spell tests and 7 swarm tests alongside the 23 movement tests.
+`tests/test_runner.gd` has 34 spell tests and 7 swarm tests alongside the 27 movement tests.
 
 - **Crafting:** the table has one pure spell per element and one spell per pair; codes ignore order and repeats; every one of the 15 kits keeps the balance promise above.
 - **In hand and cooldowns:** a cast spell stays in hand and recasts with a click, a click during its cooldown is refused, a passive doesn't replace it, a new code swaps it, and a kit that can no longer make it drops it.
@@ -117,6 +108,22 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 - **Eclipse Step:** lands you on floors, on ledges and in front of tall walls, keeping your speed. A random-aim test in a room full of boxes checks it never leaves you inside geometry or outside the room.
 - **Quake:** goes off at once on the ground; in the air it slams you down and goes off on landing.
 - **Damage spells on a swarm:** a Fireball bursts in a crowd and kills the middle of it, a Sunlance kills a whole row and misses enemies beside it, Quake kills a ring of enemies 4 m out and spares one 14 m out, and a Black Hole drags enemies in and then implodes.
+- **One test for each of the other 15 spells**, checking what the list above promises:
+  - Updraft reaches 9 m and keeps your speed.
+  - Blast Jump throws you at 20 m/s and hits the ring around you.
+  - Steam Jet keeps you airborne for over 12 m forward and scalds what is under it.
+  - Meteor Dive lands within 1.5 m of its target and kills the crowd there; aiming at the sky is refused.
+  - Stone Spring launches you; its pillar is solid at 3 m, then gone after 5 s.
+  - Burrow comes up 15 m ahead with no touches on the way and hits the ring at the exit.
+  - Flash Step cuts down a row of 10, spares the two beside it, and keeps your blink charges.
+  - Tidal Wave carries a row of enemies over 10 m.
+  - Quagmire slows enemies in it to under half the speed of one outside, then dries up.
+  - Undertow drags a ring of enemies to its middle and hurts them.
+  - Crystal Sentry keeps firing, kills, and crumbles on time.
+  - Radiant Aura burns the near enemy, spares the far one, and grows with speed.
+  - Kindled Souls leaves a lone kill alone with the passive off, and burns a whole crowd with it on.
+  - Slipstream keeps a slide's speed, knocks an enemy aside, and boosts back-to-back slides.
+  - Mirage adds a blink charge, enemies chase its decoy, and the decoy fades on time.
 - **The swarm itself:** enemies find their way round a wall, a crowd keeps its spacing, and blasts, beams and pulls hit exactly the enemies they should.
 
 ## Code map
@@ -125,10 +132,11 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 | --- | --- |
 | `spells/spell_book.gd` | The elements and the spell list above, and the rule that turns a code into a spell. Change the list here and in this document together. |
 | `spells/spell_crafter.gd` | Your kit, the code being typed, the spell in hand, cooldowns and the passive slot. Reads input for whichever prototype is active and reports a cast. |
-| `player/player.gd` | Carries out the movement half of the built spells: the GRAPPLE state, the teleport and Quake's slam, under "Spells". Casts arrive in the `InputFrame` like any other button, so tests and the demo bot use the same path. |
-| `spells/spell_combat.gd` | Carries out the damage spells: Fireball, Sunlance, Black Hole, and Quake's blast. Hits go to the swarm when the level has one. |
-| `spells/spell_settings.gd`, `spells/spell_default.tres` | Every built spell's numbers, cooldowns included: the Spells tab of the F1 panel, and its defaults. |
+| `player/player.gd` | Carries out every spell that moves you, under "Spells": the GRAPPLE and BURROW states, the teleport, Quake's slam, Updraft, Blast Jump, Steam Jet, Meteor Dive, Stone Spring's launch and Flash Step (a dash in the BLINK state). Also Slipstream's slides and Mirage's extra charge. Casts arrive in the `InputFrame` like any other button, so tests and the demo bot use the same path. |
+| `spells/spell_combat.gd` | Carries out the attacks (Fireball, Tidal Wave, Sunlance, Black Hole, Quagmire, Undertow, Crystal Sentry, Quake's blast) and what the movement spells hit or leave behind: their explosions, Steam Jet's exhaust, Stone Spring's pillar, Burrow's burst and Flash Step's cut. Hits go to the swarm when the level has one. |
+| `spells/spell_passives.gd` | Radiant Aura, Kindled Souls, Slipstream's knock-aside and Mirage's decoys. |
+| `spells/spell_settings.gd`, `spells/spell_default.tres` | Every spell's numbers, cooldowns included: the Spells tab of the F1 panel, and its defaults. |
 | `ui/spell_hud.gd` | The mix menu, the radial's wheels, the code strip by the crosshair and the kit bar. |
-| `spells/spell_fx.gd`, `audio/spell_audio.gd` | The tether, the aim markers, the teleport bursts, the stand-ins for unbuilt spells, and synthesized sounds. |
+| `spells/spell_fx.gd`, `audio/spell_audio.gd` | The tether, the aim markers, the teleport bursts, Updraft's wind, Meteor Dive's trail and Burrow's dirt, and synthesized sounds for every spell. |
 | `core/game_settings.gd` | Saves the live prototype and your kit, and swaps the two shared bindings (right click, arrow keys) when the prototype changes. |
 | `ui/pause_menu.gd` | The prototype picker and kit picker in the Esc menu. |

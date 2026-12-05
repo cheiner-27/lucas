@@ -161,7 +161,7 @@ func _draw_crosshair(c: Vector2) -> void:
 	draw_circle(c, 2.1, Color(1.0, 1.0, 1.0, 0.95))
 	# One arc per blink charge around the dot: bright when ready, a dim
 	# growing arc while it recharges.
-	var count := player.settings.blink_charges
+	var count := player.max_blink_charges()
 	var radius := 18.0 + _kick * 7.0
 	var slice := TAU / float(count)
 	var gap := 0.5 if count > 1 else 0.0
