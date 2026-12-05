@@ -1,8 +1,9 @@
 extends Node
-## Headless movement and spell crafting tests. Movement tests build a tiny
+## Headless movement, spell and swarm tests. Movement tests build a tiny
 ## arena, drive the wizard with scripted input one physics tick at a time, and
 ## check the outcome. Spell tests check the spell table and feed the crafter
-## synthetic input events.
+## synthetic input events. Swarm tests put enemies in exact spots and check
+## how they move and what spells do to them.
 ##
 ## Run from the repo root:
 ##   godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
@@ -15,6 +16,7 @@ var world: Node3D
 var player: Player
 var input: ScriptedInput
 var s: MovementSettings
+var sp: SpellSettings
 var _failures: Array[String] = []
 var _passed := 0
 var _current := ""
@@ -37,6 +39,9 @@ func _ready() -> void:
 		test_spell_crafter_resets, test_spell_bindings_follow_prototype, test_spell_request_reaches_player,
 		test_tether_pulls_to_anchor, test_tether_jump_release_keeps_speed, test_tether_out_of_range,
 		test_eclipse_step_to_floor, test_eclipse_step_onto_ledge, test_eclipse_step_never_inside_walls,
+		test_spell_stays_in_hand, test_quake_on_ground, test_quake_slam_from_air,
+		test_swarm_goes_around_walls, test_swarm_keeps_spacing, test_swarm_damage,
+		test_fireball_hits_swarm, test_sunlance_pierces_a_line, test_quake_blast_hits_swarm, test_black_hole_pulls_swarm,
 	]
 	for t in tests:
 		_current = t.get_method()
@@ -65,7 +70,9 @@ func _setup() -> void:
 	input = ScriptedInput.new()
 	player = PLAYER_SCENE.instantiate()
 	player.settings = MovementSettings.new() # fresh defaults, untouched by tuning
+	player.spell_settings = SpellSettings.new()
 	s = player.settings
+	sp = player.spell_settings
 	player.input_provider = input.next_frame
 	world.add_child(player)
 
@@ -642,6 +649,10 @@ func test_spell_table() -> void:
 	check(pairs == 15, "every pair of elements needs a spell, found %d" % pairs)
 	check(SpellBook.is_built(SpellBook.by_id(Player.TETHER)) and SpellBook.is_built(SpellBook.by_id(Player.ECLIPSE)),
 		"the spells the player casts must be marked built")
+	var settings := SpellSettings.new()
+	check(is_equal_approx(settings.cooldown_for(Player.TETHER), settings.tether_cooldown)
+		and is_equal_approx(settings.cooldown_for(&"tidal_wave"), settings.stand_in_cooldown),
+		"cooldown_for should read the matching setting, or the stand-in one")
 
 
 func test_spell_codes_ignore_order() -> void:
@@ -897,8 +908,8 @@ func test_tether_pulls_to_anchor() -> void:
 		if rec["ended"]:
 			break
 	check(rec["ended"], "the grapple should end by itself")
-	check(closest < s.tether_arrive_distance + 0.3, "should be reeled in to the anchor, got within %.2f m" % closest)
-	check(top_speed > s.tether_speed * 0.8, "should reach reeling speed, top %.1f m/s" % top_speed)
+	check(closest < sp.tether_arrive_distance + 0.3, "should be reeled in to the anchor, got within %.2f m" % closest)
+	check(top_speed > sp.tether_speed * 0.8, "should reach reeling speed, top %.1f m/s" % top_speed)
 	check(player.global_position.y > 5.0, "should end high up the wall, y = %.2f" % player.global_position.y)
 
 
@@ -1014,3 +1025,251 @@ func test_eclipse_step_never_inside_walls() -> void:
 		check(_clear_of_walls(), "teleport %d ended inside geometry at %s" % [i, p])
 		await _tick(6)
 	check(steps > 40, "most random aims should find somewhere to land, got %d" % steps)
+
+
+func test_spell_stays_in_hand() -> void:
+	var c := _crafter(SpellCrafter.Scheme.ARROWS)
+	var rec := {"created": [], "cooling": 0}
+	c.cooldown_for = func(id: StringName) -> float: return 0.5 if id == &"fireball" else 0.0
+	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	c.cast_cooling.connect(func(_spell: Dictionary) -> void: rec["cooling"] += 1)
+	_act(c, &"rune_right") # Fire
+	_act(c, &"spell_cast")
+	check(rec["created"] == [&"fireball"] and _id(c.in_hand) == &"fireball", "casting puts the spell in hand")
+	_act(c, &"spell_cast")
+	check((rec["created"] as Array).size() == 1 and rec["cooling"] == 1, "clicking again during the cooldown is refused")
+	check(c.cooldown_fraction(c.in_hand) > 0.5, "the cooldown should be running, at %.2f" % c.cooldown_fraction(c.in_hand))
+	await _seconds(0.55)
+	_act(c, &"spell_cast")
+	check(rec["created"] == [&"fireball", &"fireball"], "with no code, left click casts the spell in hand again")
+	_keys(c, [&"rune_up", &"rune_down"]) # Air, Water: a passive
+	_act(c, &"spell_cast")
+	check(_id(c.passive) == &"slipstream" and _id(c.in_hand) == &"fireball", "a passive must not replace the spell in hand")
+	_keys(c, [&"rune_up", &"rune_left"]) # Air, Dark
+	_act(c, &"spell_cast")
+	check(_id(c.in_hand) == Player.TETHER, "casting a new code swaps the spell in hand")
+	c.kit = [FIRE, WATER, AIR, DARK]
+	check(_id(c.in_hand) == Player.TETHER, "a new kit that can still make it keeps the spell in hand")
+	c.kit = [FIRE, WATER, AIR, SpellBook.Element.LIGHT]
+	check(c.in_hand.is_empty(), "a kit that can't make it drops the spell in hand")
+	var menu := _crafter(SpellCrafter.Scheme.NUMBER_MENU)
+	var cast := {"n": 0}
+	menu.spell_created.connect(func(_spell: Dictionary) -> void: cast["n"] += 1)
+	_act(menu, &"spell_menu")
+	_act(menu, &"rune_2")
+	_act(menu, &"spell_cast")
+	check(not menu.menu_open and _act(menu, &"spell_cast") and cast["n"] == 2,
+		"number code: with the menu closed, left click casts the spell in hand")
+
+
+func test_quake_on_ground() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var rec := {"at": Vector3.INF, "impact": -1.0}
+	player.quake_released.connect(func(at: Vector3, impact: float) -> void:
+		rec["at"] = at
+		rec["impact"] = impact)
+	input.cast(Player.QUAKE)
+	await _tick()
+	check((rec["at"] as Vector3).is_finite(), "Quake on the ground should go off right away")
+	near(float(rec["impact"]), 0.0, 0.01, "impact speed on the ground")
+	check(player.state == Player.State.GROUND, "...and leave you standing")
+
+
+func test_quake_slam_from_air() -> void:
+	_floor()
+	_place(Vector3(0, 8, 0))
+	await _tick(3)
+	var rec := {"at": Vector3.INF, "impact": -1.0}
+	player.quake_released.connect(func(at: Vector3, impact: float) -> void:
+		rec["at"] = at
+		rec["impact"] = impact)
+	input.cast(Player.QUAKE)
+	await _tick()
+	check(not (rec["at"] as Vector3).is_finite(), "in the air the blast waits for the landing")
+	check(player.velocity.y < -sp.quake_slam_speed * 0.9, "should slam down, vy %.1f" % player.velocity.y)
+	for i in 120:
+		await _tick()
+		if (rec["at"] as Vector3).is_finite():
+			break
+	check((rec["at"] as Vector3).is_finite(), "the blast should go off on landing")
+	near((rec["at"] as Vector3).y, 0.0, 0.1, "blast height")
+	check(float(rec["impact"]) > 20.0, "should land hard, impact %.1f m/s" % float(rec["impact"]))
+
+
+# --- Swarm and damage spells -------------------------------------------------------
+
+## A swarm chasing the wizard over an 80 m square, placing no enemies itself.
+func _swarm(obstacles: Array[Rect2] = []) -> EnemySwarm:
+	var swarm := EnemySwarm.new()
+	swarm.settings = EnemySettings.new()
+	swarm.spawning = false
+	swarm.target = player
+	world.add_child(swarm)
+	swarm.setup(Rect2(-40.0, -40.0, 80.0, 80.0), obstacles)
+	return swarm
+
+
+## SpellFx and SpellCombat wired to the wizard, as main.gd does it.
+func _combat(swarm: EnemySwarm) -> SpellCombat:
+	var rig := player.get_node("CameraRig") as CameraRig
+	var fx := SpellFx.new()
+	fx.player = player
+	fx.rig = rig
+	world.add_child(fx)
+	var combat := SpellCombat.new()
+	combat.player = player
+	combat.rig = rig
+	combat.fx = fx
+	combat.swarm = swarm
+	combat.settings = sp
+	world.add_child(combat)
+	return combat
+
+
+func test_swarm_goes_around_walls() -> void:
+	_floor()
+	_place(Vector3(0, 0, 15))
+	await _settle()
+	var wall := Rect2(-15.0, -1.0, 30.0, 2.0) # between the enemies and the wizard
+	var swarm := _swarm([wall])
+	for i in 20:
+		swarm.add_at(Vector3(-5.0 + i * 0.5, 0.0, -15.0))
+	var inside := 0
+	for i in roundi(9.0 / TICK):
+		await _tick()
+		if i % 30 == 0:
+			for k in swarm.count:
+				var p := swarm.position_of(k)
+				if wall.has_point(Vector2(p.x, p.z)):
+					inside += 1
+	var near_player := 0
+	for k in swarm.count:
+		if swarm.position_of(k).distance_to(player.global_position) < 7.0:
+			near_player += 1
+	check(near_player >= 16, "enemies should find their way round the wall, %d of 20 reached the wizard" % near_player)
+	check(inside == 0, "no enemy should ever stand inside the wall, saw %d" % inside)
+
+
+func test_swarm_keeps_spacing() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 60:
+		swarm.add_at(Vector3(rng.randf_range(-12, 12), 0.0, rng.randf_range(-12, 12)))
+	await _seconds(4.0)
+	var total := 0.0
+	for a in swarm.count:
+		var nearest := 99.0
+		for b in swarm.count:
+			if a != b:
+				nearest = minf(nearest, swarm.position_of(a).distance_to(swarm.position_of(b)))
+		total += nearest
+	var average := total / swarm.count
+	check(average > swarm.settings.spacing * 0.6, "a crowd should keep its spacing, nearest neighbors average %.2f m" % average)
+
+
+func test_swarm_damage() -> void:
+	_floor()
+	_place(Vector3(0, 0, 30))
+	await _settle()
+	var swarm := _swarm()
+	for i in 10:
+		swarm.add_at(Vector3(randf_range(-1.0, 1.0), 0.0, -10.0 + randf_range(-1.0, 1.0)))
+	var hits := swarm.damage_sphere(Vector3(0, 0.6, -10), 3.0, 100.0)
+	check(hits == 10 and swarm.count == 0 and swarm.kills == 10, "a blast should kill the whole cluster: hit %d, left %d" % [hits, swarm.count])
+	for i in 5:
+		swarm.add_at(Vector3(0.0, 0.0, -5.0 - i * 5.0)) # on the beam's line
+		swarm.add_at(Vector3(5.0, 0.0, -5.0 - i * 5.0)) # 5 m to the side
+	hits = swarm.damage_segment(Vector3(0, 1, 0), Vector3(0, 1, -30), 1.0, 100.0)
+	check(hits == 5 and swarm.count == 5, "a beam should hit only the enemies on its line: hit %d, left %d" % [hits, swarm.count])
+	swarm.clear()
+	for i in 6:
+		swarm.add_at(Vector3(cos(i) * 6.0, 0.0, -10.0 + sin(i) * 6.0))
+	for i in 60:
+		swarm.pull(Vector3(0, 1, -10), 9.0, 10.0, 0.0, TICK)
+	var farthest := 0.0
+	for k in swarm.count:
+		farthest = maxf(farthest, Vector2(swarm.position_of(k).x, swarm.position_of(k).z + 10.0).length())
+	check(farthest < 1.5, "a pull should drag enemies in, farthest now %.2f m" % farthest)
+
+
+func test_fireball_hits_swarm() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01 # hold still
+	for i in 12:
+		swarm.add_at(Vector3(randf_range(-1.5, 1.5), 0.0, -12.0 + randf_range(-1.5, 1.5)))
+	var combat := _combat(swarm)
+	_aim_at(Vector3(0, 0, -12))
+	await _tick(3)
+	var rec := {"hits": -1}
+	combat.fireball_exploded.connect(func(_at: Vector3, hits: int) -> void: rec["hits"] = hits)
+	combat.cast(SpellBook.by_id(&"fireball"))
+	await _seconds(1.0)
+	check(int(rec["hits"]) >= 8, "the fireball should burst in the crowd, hit %d" % int(rec["hits"]))
+	check(swarm.kills >= 6, "...and kill the enemies near the middle, killed %d" % swarm.kills)
+
+
+func test_sunlance_pierces_a_line() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for z: float in [-6.0, -10.0, -14.0, -18.0]:
+		swarm.add_at(Vector3(0.0, 0.0, z)) # in a row down the beam
+		swarm.add_at(Vector3(4.0, 0.0, z)) # off to the side
+	var combat := _combat(swarm)
+	_aim_at(Vector3(0, 0.6, -24))
+	await _tick(3)
+	combat.cast(SpellBook.by_id(&"sunlance"))
+	await _tick()
+	check(swarm.kills == 4 and swarm.count == 4, "the beam should go through the whole row and miss the side: killed %d" % swarm.kills)
+
+
+func test_quake_blast_hits_swarm() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for i in 8:
+		var a := TAU * i / 8.0
+		swarm.add_at(Vector3(cos(a) * 4.0, 0.0, sin(a) * 4.0)) # inside the blast
+		swarm.add_at(Vector3(cos(a) * 14.0, 0.0, sin(a) * 14.0)) # well outside it
+	_combat(swarm)
+	input.cast(Player.QUAKE)
+	await _tick(2)
+	check(swarm.kills == 8 and swarm.count == 8, "Quake should kill the ring 4 m out and spare the one 14 m out: killed %d" % swarm.kills)
+
+
+func test_black_hole_pulls_swarm() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for i in 10:
+		var a := TAU * i / 10.0
+		swarm.add_at(Vector3(cos(a) * 6.0, 0.0, -14.0 + sin(a) * 6.0))
+	var combat := _combat(swarm)
+	_aim_at(Vector3(0, 0.5, -14))
+	await _tick(3)
+	combat.cast(SpellBook.by_id(&"black_hole"))
+	await _seconds(1.5)
+	var rec := {"imploded": false}
+	combat.black_hole_imploded.connect(func(_at: Vector3, _hits: int) -> void: rec["imploded"] = true)
+	var close := 0
+	for k in swarm.count:
+		if Vector2(swarm.position_of(k).x, swarm.position_of(k).z + 14.0).length() < 4.0:
+			close += 1
+	check(close >= 6, "the black hole should have dragged enemies in, %d of %d are close" % [close, swarm.count])
+	await _seconds(sp.black_hole_duration)
+	check(rec["imploded"], "the black hole should implode when its time is up")

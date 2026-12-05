@@ -36,7 +36,7 @@ From the design answers:
 
 ## Risks, and the plan for each
 
-- **Hundreds of enemies (the biggest technical risk in the design).** Do not make each enemy a `CharacterBody3D` with its own script. Keep enemies in packed arrays inside one manager, steer them with a flow field toward the players, draw each type with a `MultiMeshInstance3D`, and resolve hits with a spatial hash or `PhysicsServer3D` shape queries. If GDScript becomes the bottleneck, port that manager to C# or GDExtension. Projectiles use the same pattern. A swarm spike (500 enemies chasing you while you move) is the recommended next prototype.
+- **Hundreds of enemies (the biggest technical risk in the design).** Do not make each enemy a `CharacterBody3D` with its own script. Keep enemies in packed arrays inside one manager, steer them with a flow field toward the players, draw each type with a `MultiMeshInstance3D`, and resolve hits with a spatial hash or `PhysicsServer3D` shape queries. If GDScript becomes the bottleneck, port that manager to C# or GDExtension. Projectiles use the same pattern. **Measured** in the swarm sandbox ([SWARM.md](SWARM.md)), all in GDScript: 500 chasing enemies cost about 2 ms a frame and 1000 about 3 ms; 2000 drop to about 100 fps, where the movement loop is the cost. Hundreds are fine in GDScript; thousands would want that loop ported.
 - **Co-op networking.** Godot's built-in multiplayer is simpler than Unreal's replication, so plan for host-authoritative co-op with client prediction for the local player. The input-frame design above covers the movement side.
 - **Console ports.** Godot has no official console export; that goes through porting companies. Not a concern for PC and Steam Early Access, but worth knowing.
 

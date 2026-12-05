@@ -1,16 +1,25 @@
 extends Node3D
-## Wires the playground together: player, time trial, spell crafting, screen
-## effects, HUD, tuning panel and pause menu. Also owns mouse capture.
+## Wires a level together: player, time trial, spell crafting and combat,
+## screen effects, HUD, tuning panel and pause menu. Also owns mouse capture.
+##
+## Two scenes use it: main.tscn (the playground time trial) and arena.tscn
+## (the swarm sandbox, which adds a Swarm node and has no rings).
 ##
 ## This node always processes so it can unpause; the gameplay nodes under it
-## are set to pausable in main.tscn.
+## are set to pausable in the scenes.
 
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25]
+const TRIAL_SCENE := "res://main.tscn"
+const SANDBOX_SCENE := "res://arena.tscn"
+
+## The level root: it holds the Spawn marker and the kill height.
+@export var level: Node3D
 
 @onready var player: Player = $Player
 @onready var trial: TimeTrial = $TimeTrial
-@onready var level: Node3D = $Playground
 @onready var rig: CameraRig = $Player/CameraRig
+## Only in the swarm sandbox.
+@onready var swarm: EnemySwarm = get_node_or_null("Swarm")
 
 var hud: Hud
 var fx: ScreenFx
@@ -21,6 +30,8 @@ var crafter: SpellCrafter
 var spell_hud: SpellHud
 var spell_fx: SpellFx
 var spell_audio: SpellAudio
+var combat: SpellCombat
+var swarm_hud: SwarmHud
 
 ## Off for recordings and automated runs.
 var show_click_overlay := true
@@ -38,6 +49,8 @@ func _ready() -> void:
 	player.set_spawn(spawn.global_transform)
 	trial.kill_height = float(level.get_meta("kill_height", -24.0))
 	trial.restart()
+	if swarm and level.has_method("obstacles"):
+		swarm.setup(level.call("walk_bounds"), level.call("obstacles"))
 	_build_spells()
 	GameSettings.changed.connect(_apply_settings)
 	_apply_settings()
@@ -52,6 +65,7 @@ func _ready() -> void:
 		spell_audio = SpellAudio.new()
 		spell_audio.crafter = crafter
 		spell_audio.player = player
+		spell_audio.combat = combat
 		add_child(spell_audio)
 	trial.checkpoint_respawn.connect(fx.flash)
 	trial.reset.connect(fx.flash)
@@ -129,6 +143,13 @@ func _set_paused(paused: bool) -> void:
 		_capture()
 
 
+## Swap between the playground time trial and the swarm sandbox.
+func _switch_level() -> void:
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	get_tree().change_scene_to_file(TRIAL_SCENE if swarm else SANDBOX_SCENE)
+
+
 func _capture() -> void:
 	_gamepad_mode = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -145,6 +166,7 @@ func _build_spells() -> void:
 	crafter.process_mode = Node.PROCESS_MODE_PAUSABLE
 	# Aimed spells only cast with something in range; the player knows.
 	crafter.can_cast = func(spell: Dictionary) -> bool: return player.can_cast_spell(spell["id"])
+	crafter.cooldown_for = player.spell_settings.cooldown_for
 	add_child(crafter)
 	spell_fx = SpellFx.new()
 	spell_fx.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -156,6 +178,15 @@ func _build_spells() -> void:
 	crafter.spell_created.connect(spell_fx.on_spell_created)
 	# The player carries out spells with movement logic on its next tick.
 	crafter.spell_created.connect(func(spell: Dictionary) -> void: player.request_spell(spell["id"]))
+	combat = SpellCombat.new()
+	combat.process_mode = Node.PROCESS_MODE_PAUSABLE
+	combat.player = player
+	combat.rig = rig
+	combat.fx = spell_fx
+	combat.swarm = swarm
+	combat.settings = player.spell_settings
+	add_child(combat)
+	crafter.spell_created.connect(combat.cast)
 	# Also refreshed every frame in _process; this covers mouse motion that
 	# arrives in the same frame the radial opens.
 	crafter.menu_toggled.connect(func(_open: bool) -> void: player.look_enabled = not crafter.look_locked())
@@ -188,7 +219,14 @@ func _build_ui() -> void:
 	tuning = TuningPanel.new()
 	tuning.visible = false
 	ui.add_child(tuning)
-	tuning.setup(player.settings)
+	tuning.add_page("Movement", player.settings, "res://player/movement_default.tres")
+	tuning.add_page("Spells", player.spell_settings, "res://spells/spell_default.tres")
+	if swarm:
+		tuning.add_page("Enemies", swarm.settings, "res://enemies/enemy_default.tres")
+		swarm_hud = SwarmHud.new()
+		swarm_hud.swarm = swarm
+		ui.add_child(swarm_hud)
+		ui.move_child(swarm_hud, tuning.get_index())
 
 	pause_menu = PauseMenu.new()
 	pause_menu.visible = false
@@ -198,6 +236,7 @@ func _build_ui() -> void:
 		_set_paused(false)
 		trial.restart())
 	pause_menu.clear_best_requested.connect(trial.clear_records)
+	pause_menu.add_button("Time trial" if swarm else "Swarm sandbox", _switch_level)
 
 	_overlay = _build_overlay()
 	ui.add_child(_overlay)

@@ -2,11 +2,12 @@ class_name SpellCrafter
 extends Node
 ## Spell crafting input. Each press adds one element from your kit to the code
 ## (one to three of them); a left click confirms and casts whatever the code
-## makes. Three ways of typing a code are prototyped side by side
-## (docs/SPELLS.md); `scheme` picks the live one.
+## makes, and that spell stays in hand: with no code typed, a left click casts
+## it again, once its cooldown is over. Three ways of typing a code are
+## prototyped side by side (docs/SPELLS.md); `scheme` picks the live one.
 ##
 ## Casting only reports the spell (spell_created). main.gd forwards it to the
-## player, who carries out the spells that have movement logic.
+## player and to SpellCombat, which carry out the built spells.
 
 signal rune_entered(slot: int)
 signal fizzled
@@ -14,12 +15,14 @@ signal fizzled
 signal pick_blocked
 ## Left click on an aimed spell with nothing in range to aim at.
 signal cast_blocked(spell: Dictionary)
+## Left click on a spell whose cooldown is not over yet.
+signal cast_cooling(spell: Dictionary)
 signal spell_created(spell: Dictionary)
 signal menu_toggled(open: bool)
 
 enum Scheme { NUMBER_MENU, RADIAL, ARROWS }
 ## What a left click did.
-enum Result { NONE, CAST, FIZZLED, BLOCKED }
+enum Result { NONE, CAST, FIZZLED, BLOCKED, COOLING }
 
 const SCHEME_NAMES: PackedStringArray = ["Number code", "Radial", "Arrow keys"]
 const NUMBER_ACTIONS: Array[StringName] = [&"rune_1", &"rune_2", &"rune_3", &"rune_4"]
@@ -47,14 +50,21 @@ var enabled := true: set = set_enabled
 ## Returns false when an aimed spell has nothing in range. main.gd points it
 ## at the player; left empty, every spell can be cast.
 var can_cast: Callable
+## Seconds of cooldown for a spell id. main.gd points it at SpellSettings;
+## left empty, spells have no cooldown.
+var cooldown_for: Callable
 ## Degrees of turn per mouse count for the radial. Below 0, the player's
 ## mouse sensitivity is used.
 var radial_sensitivity := -1.0
 
 ## Slots pressed so far, at most three.
 var code: Array = []
+## The last active spell cast. A left click with no code casts it again.
+var in_hand: Dictionary = {}
 ## The passive slot.
 var passive: Dictionary = {}
+## Seconds left before each spell id can be cast again.
+var cooldowns: Dictionary = {}
 ## The mix menu (number code) or the radial is showing.
 var menu_open := false
 ## Radial: the open wheel's center, as an offset from the screen center.
@@ -79,6 +89,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	fizzle_time = maxf(fizzle_time - delta, 0.0)
 	_settle = maxf(_settle - delta, 0.0)
+	for id: StringName in cooldowns.keys():
+		cooldowns[id] = float(cooldowns[id]) - delta
+		if cooldowns[id] <= 0.0:
+			cooldowns.erase(id)
 	if scheme == Scheme.RADIAL and menu_open:
 		_poll_stick()
 
@@ -112,27 +126,53 @@ func preview() -> Dictionary:
 	return SpellBook.spell_for(elements_of(code))
 
 
-## Left click: cast what the code makes. An active spell fires, a passive one
-## takes the passive slot. Three different elements fizzle. An aimed spell
-## with nothing in range keeps the code, so you can aim and click again.
+## Left click: cast what the code makes, or with no code typed, the spell in
+## hand. An active spell fires and stays in hand; a passive one takes the
+## passive slot. Three different elements fizzle. A spell still cooling down,
+## or an aimed spell with nothing in range, is refused and the code is kept.
 func create() -> Result:
-	if code.is_empty():
-		return Result.NONE
-	var spell := preview()
-	if spell.is_empty():
+	var from_code := not code.is_empty()
+	var spell := preview() if from_code else in_hand
+	if from_code and spell.is_empty():
 		fizzle_code = code.duplicate()
 		fizzle_time = 1.0
 		code.clear()
 		fizzled.emit()
 		return Result.FIZZLED
+	if spell.is_empty():
+		return Result.NONE
+	if cooldown_left(spell) > 0.0:
+		cast_cooling.emit(spell)
+		return Result.COOLING
 	if can_cast.is_valid() and not can_cast.call(spell):
 		cast_blocked.emit(spell)
 		return Result.BLOCKED
 	code.clear()
 	if SpellBook.is_passive(spell):
 		passive = spell
+	else:
+		in_hand = spell
+	if cooldown_for.is_valid():
+		var seconds: float = cooldown_for.call(spell["id"])
+		if seconds > 0.0:
+			cooldowns[spell["id"]] = seconds
 	spell_created.emit(spell)
 	return Result.CAST
+
+
+func cooldown_left(spell: Dictionary) -> float:
+	if spell.is_empty():
+		return 0.0
+	return float(cooldowns.get(spell["id"], 0.0))
+
+
+## 1 just after a cast, falling to 0 when the spell is ready again.
+func cooldown_fraction(spell: Dictionary) -> float:
+	var left := cooldown_left(spell)
+	if left <= 0.0 or not cooldown_for.is_valid():
+		return 0.0
+	var total: float = cooldown_for.call(spell["id"])
+	return clampf(left / total, 0.0, 1.0) if total > 0.0 else 0.0
 
 
 ## The radial owns the mouse and right stick, so the camera must not turn.
@@ -169,6 +209,10 @@ func set_kit(value: Array) -> void:
 	kit = value.duplicate()
 	code.clear()
 	_set_menu(false)
+	# Keys moved, so the code goes. The spell in hand stays if the new kit can
+	# still make it.
+	if not in_hand.is_empty() and SpellBook.slots_of(in_hand, kit).is_empty():
+		in_hand = {}
 
 
 func set_enabled(value: bool) -> void:
@@ -200,6 +244,13 @@ func _number_input(event: InputEvent) -> bool:
 		code.clear() # opening starts fresh, closing drops the code
 		_set_menu(not menu_open)
 		return true
+	if _is_cast(event):
+		# Menu open: cast the code (or the spell in hand) and close it.
+		# Menu closed: cast the spell in hand.
+		var result := create()
+		if result == Result.CAST:
+			_set_menu(false)
+		return menu_open or result != Result.NONE
 	if not menu_open:
 		return false
 	var slot := _action_slot(event, NUMBER_ACTIONS)
@@ -207,10 +258,6 @@ func _number_input(event: InputEvent) -> bool:
 		slot = _action_slot(event, DIRECTION_ACTIONS) # D-pad types on a gamepad
 	if slot >= 0:
 		push_rune(slot)
-		return true
-	if _is_cast(event):
-		if create() == Result.CAST:
-			_set_menu(false)
 		return true
 	return false
 

@@ -7,8 +7,8 @@ extends CharacterBody3D
 ## MovementSettings. Feel effects (camera, staff, sound, HUD) listen to the
 ## signals below instead of living in here, so this file stays about motion.
 ##
-## Crafted spells that move you (Void Tether, Eclipse Step) arrive in the
-## InputFrame like any other button and are handled here too.
+## Crafted spells that move you (Void Tether, Eclipse Step, Quake's slam)
+## arrive in the InputFrame like any other button and are handled here too.
 
 signal jumped(kind: StringName) ## &"ground", &"air" or &"wall"
 signal landed(impact_speed: float)
@@ -24,6 +24,9 @@ signal respawned
 signal grapple_started(anchor: Vector3)
 signal grapple_ended
 signal eclipse_stepped(from: Vector3, to: Vector3)
+## Quake goes off here: right away on the ground, or where you land after the
+## slam when cast in the air. `impact_speed` is how fast you hit the ground.
+signal quake_released(at: Vector3, impact_speed: float)
 
 enum State { GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE }
 enum SprintMode { HOLD, TOGGLE, ALWAYS }
@@ -32,6 +35,7 @@ const STATE_NAMES: PackedStringArray = ["Ground", "Air", "Wall run", "Slide", "B
 ## Spell ids (SpellBook) this file knows how to cast. Others are ignored here.
 const TETHER := &"void_tether"
 const ECLIPSE := &"eclipse_step"
+const QUAKE := &"quake"
 ## Aimed spells ignore surfaces closer than this, such as the floor at your feet.
 const SPELL_MIN_RANGE := 2.5
 const RADIUS := 0.4
@@ -48,6 +52,9 @@ const WALLRUN_UP_DAMPING := 9.0
 const WALLRUN_STICK := 1.5
 
 @export var settings: MovementSettings
+## Numbers for the spells the player carries out (Void Tether, Eclipse Step,
+## Quake's slam).
+@export var spell_settings: SpellSettings
 
 ## Where input comes from. Leave empty to read keyboard, mouse and gamepad.
 ## Tests and the demo recorder plug ScriptedInput.next_frame in here.
@@ -94,6 +101,8 @@ var _mantle_time := 0.25
 var _mantle_exit := Vector3.ZERO
 var _sprint_toggled := false
 var _grapple_stuck := 0.0
+## Quake was cast in the air: falling fast, and the blast goes off on landing.
+var _slamming := false
 var _requested_spell: StringName = &""
 var _spawn := Transform3D.IDENTITY
 var _latched: Dictionary = {}
@@ -110,6 +119,8 @@ var _crouch_probe := CylinderShape3D.new()
 func _ready() -> void:
 	if settings == null:
 		settings = MovementSettings.new()
+	if spell_settings == null:
+		spell_settings = SpellSettings.new()
 	_shape = (_collider.shape as CylinderShape3D).duplicate()
 	_collider.shape = _shape
 	_stand_probe.radius = RADIUS - 0.02
@@ -449,6 +460,9 @@ func _air_jump() -> void:
 
 
 func _land(impact_speed: float) -> void:
+	if _slamming:
+		_slamming = false
+		quake_released.emit(global_position, impact_speed)
 	air_jumps_left = settings.air_jumps
 	_has_blocked_wall = false
 	_wall_coyote = 0.0
@@ -833,6 +847,8 @@ func can_cast_spell(spell_id: StringName) -> bool:
 			return not grapple_target().is_empty()
 		ECLIPSE:
 			return not eclipse_target().is_empty()
+		QUAKE:
+			return state != State.MANTLE
 	return true
 
 
@@ -844,7 +860,24 @@ func cast_spell(spell_id: StringName) -> bool:
 			return _start_grapple()
 		ECLIPSE:
 			return _eclipse_step()
+		QUAKE:
+			return _start_quake()
 	return false
+
+
+## On the ground the blast goes off right away. In the air you slam down
+## first (losing most of your forward speed) and it goes off where you land.
+func _start_quake() -> bool:
+	if state == State.MANTLE:
+		return false
+	if is_on_floor() and (state == State.GROUND or state == State.SLIDE):
+		quake_released.emit(global_position, 0.0)
+		return true
+	if state != State.AIR:
+		_change_state(State.AIR)
+	_slamming = true
+	velocity = Vector3(velocity.x * 0.3, -spell_settings.quake_slam_speed, velocity.z * 0.3)
+	return true
 
 
 func eye_position() -> Vector3:
@@ -861,7 +894,7 @@ func look_direction() -> Vector3:
 func grapple_target() -> Dictionary:
 	if state == State.MANTLE:
 		return {}
-	var hit := _view_ray(settings.tether_range)
+	var hit := _view_ray(spell_settings.tether_range)
 	if hit.is_empty() or eye_position().distance_to(hit["position"]) < SPELL_MIN_RANGE:
 		return {}
 	return {"position": hit["position"], "normal": hit["normal"]}
@@ -876,7 +909,7 @@ func _start_grapple() -> bool:
 		_block_wall(wall_normal, _wall_d)
 	if crouched and _body_fits(global_position, STAND_HEIGHT):
 		_set_crouched(false)
-	velocity += (grapple_anchor - _body_center()).normalized() * settings.tether_boost
+	velocity += (grapple_anchor - _body_center()).normalized() * spell_settings.tether_boost
 	if is_on_floor():
 		velocity.y = maxf(velocity.y, 4.0) # lift off, or ground friction fights the pull
 	air_jumps_left = settings.air_jumps
@@ -896,25 +929,25 @@ func _tick_grapple(delta: float) -> void:
 	if _jump_buffer > 0.0:
 		_jump_buffer = 0.0
 		_change_state(State.AIR)
-		velocity.y = maxf(velocity.y, 0.0) + settings.tether_release_hop
+		velocity.y = maxf(velocity.y, 0.0) + spell_settings.tether_release_hop
 		jumped.emit(&"tether")
 		_tick_air(delta)
 		return
-	var arrived := dist < settings.tether_arrive_distance
-	if arrived or last_frame.crouch_pressed or state_time > settings.tether_max_time or _grapple_stuck > 0.2:
+	var arrived := dist < spell_settings.tether_arrive_distance
+	if arrived or last_frame.crouch_pressed or state_time > spell_settings.tether_max_time or _grapple_stuck > 0.2:
 		_change_state(State.AIR)
 		if arrived:
-			velocity.y = maxf(velocity.y, settings.tether_arrive_hop)
+			velocity.y = maxf(velocity.y, spell_settings.tether_arrive_hop)
 		_tick_air(delta)
 		return
 	var dir := to / dist
 	var along := velocity.dot(dir)
-	var side := (velocity - dir * along) * exp(-settings.tether_straighten * delta)
-	if along < settings.tether_speed:
-		along = minf(along + settings.tether_pull * delta, settings.tether_speed)
+	var side := (velocity - dir * along) * exp(-spell_settings.tether_straighten * delta)
+	if along < spell_settings.tether_speed:
+		along = minf(along + spell_settings.tether_pull * delta, spell_settings.tether_speed)
 	velocity = dir * along + side
-	velocity.y -= settings.gravity * settings.tether_gravity * delta
-	velocity += _wish_dir() * settings.tether_steer * delta
+	velocity.y -= settings.gravity * spell_settings.tether_gravity * delta
+	velocity += _wish_dir() * spell_settings.tether_steer * delta
 	var before := global_position
 	move_and_slide()
 	# Snagged on something between you and the anchor: let go.
@@ -933,8 +966,8 @@ func eclipse_target() -> Dictionary:
 		return {}
 	var from := eye_position()
 	var dir := look_direction()
-	var hit := _view_ray(settings.eclipse_range)
-	var end: Vector3 = hit["position"] if not hit.is_empty() else from + dir * settings.eclipse_range
+	var hit := _view_ray(spell_settings.eclipse_range)
+	var end: Vector3 = hit["position"] if not hit.is_empty() else from + dir * spell_settings.eclipse_range
 	var candidates: Array[Vector3] = []
 	if hit.is_empty():
 		candidates.append(end - Vector3.UP * STAND_EYE)
@@ -944,7 +977,7 @@ func eclipse_target() -> Dictionary:
 			candidates.append(end + Vector3.UP * 0.02)
 		elif n.y > -0.7:
 			var out := Vector3(n.x, 0.0, n.z).normalized()
-			var ledge := _ledge_top(end - out * (RADIUS + 0.1), settings.eclipse_ledge_assist)
+			var ledge := _ledge_top(end - out * (RADIUS + 0.1), spell_settings.eclipse_ledge_assist)
 			# Only a ledge you can see standing on: otherwise a wall that meets a
 			# ceiling would offer the roof above it.
 			if ledge.is_finite() and _clear_line(from, ledge + Vector3.UP * STAND_EYE):
@@ -975,7 +1008,7 @@ func _eclipse_step() -> bool:
 		_block_wall(wall_normal, _wall_d)
 	_set_crouched(bool(target["crouch"]))
 	global_position = target["feet"]
-	velocity *= settings.eclipse_keep_speed
+	velocity *= spell_settings.eclipse_keep_speed
 	_change_state(State.AIR)
 	reset_physics_interpolation()
 	eclipse_stepped.emit(from, global_position)
@@ -1035,6 +1068,9 @@ func _change_state(next: State) -> void:
 	var previous := state
 	state = next
 	state_time = 0.0
+	# A wall run, blink, mantle or tether in the middle of a slam calls it off.
+	if next != State.AIR and next != State.GROUND and next != State.SLIDE:
+		_slamming = false
 	match previous:
 		State.SLIDE:
 			slide_ended.emit()
@@ -1110,5 +1146,6 @@ func teleport(xf: Transform3D) -> void:
 	_coyote = 0.0
 	_wall_coyote = 0.0
 	_has_blocked_wall = false
+	_slamming = false
 	reset_physics_interpolation()
 	respawned.emit()

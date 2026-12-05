@@ -102,37 +102,6 @@ extends Resource
 ## Fraction of your incoming speed you keep after a mantle.
 @export_range(0.0, 1.0, 0.05) var mantle_speed_keep := 0.8
 
-@export_group("Spell: Void Tether")
-## The grapple. How far the tether reaches.
-@export_range(5.0, 80.0, 0.5, "suffix:m") var tether_range := 35.0
-## Speed added toward the anchor the moment the tether hits.
-@export_range(0.0, 30.0, 0.5, "suffix:m/s") var tether_boost := 9.0
-## How hard the tether reels you in, up to Tether Speed.
-@export_range(0.0, 200.0, 1.0, "suffix:m/s²") var tether_pull := 70.0
-@export_range(5.0, 60.0, 0.5, "suffix:m/s") var tether_speed := 26.0
-## How fast sideways drift dies out, so the pull heads straight for the
-## anchor. 0 swings like a rope.
-@export_range(0.0, 20.0, 0.1) var tether_straighten := 3.0
-## Share of gravity that still pulls you down while reeling in.
-@export_range(0.0, 1.0, 0.05) var tether_gravity := 0.25
-## Sideways control with WASD while reeling in.
-@export_range(0.0, 60.0, 1.0, "suffix:m/s²") var tether_steer := 12.0
-## The pull ends this close to the anchor.
-@export_range(0.5, 5.0, 0.1, "suffix:m") var tether_arrive_distance := 1.7
-## Upward speed when you arrive, so you pop over a ledge lip.
-@export_range(0.0, 15.0, 0.5, "suffix:m/s") var tether_arrive_hop := 5.0
-## Upward speed added when you jump to let go early.
-@export_range(0.0, 15.0, 0.5, "suffix:m/s") var tether_release_hop := 6.0
-@export_range(0.2, 5.0, 0.05, "suffix:s") var tether_max_time := 2.0
-
-@export_group("Spell: Eclipse Step")
-## The aimed teleport. How far away you can arrive.
-@export_range(5.0, 60.0, 0.5, "suffix:m") var eclipse_range := 25.0
-## Share of your speed kept through the teleport.
-@export_range(0.0, 1.0, 0.05) var eclipse_keep_speed := 1.0
-## Aim at a wall up to this far below its top edge and you arrive on top.
-@export_range(0.0, 4.0, 0.1, "suffix:m") var eclipse_ledge_assist := 1.6
-
 @export_group("Camera feel")
 @export_range(0.0, 40.0, 0.5, "suffix:°") var speed_fov_boost := 14.0
 ## Speed at which the full speed FOV boost applies.

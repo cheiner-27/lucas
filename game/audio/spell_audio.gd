@@ -3,8 +3,9 @@ extends Node
 ## Procedural spell sounds, synthesized at startup like MovementAudio: a pluck
 ## per press (pitched by kit slot), a buzz when a code fizzles or an aimed
 ## spell has nothing to aim at, a whoosh or swell when a spell is created,
-## soft ticks for the menus, and the built spells: a tether zap and snap, and
-## the teleport.
+## soft ticks for the menus, and the built spells: a tether zap and snap, the
+## teleport, explosions for Fireball and Black Hole, a beam for Sunlance and
+## a ground thump for Quake.
 
 const RATE := 22050
 ## Semitones for kit slots 1 to 4, so codes play little tunes.
@@ -12,6 +13,7 @@ const SLOT_STEPS: Array[int] = [0, 3, 7, 10]
 
 var crafter: SpellCrafter
 var player: Player
+var combat: SpellCombat
 
 var _players: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
@@ -27,28 +29,46 @@ func _ready() -> void:
 	_add("tick", _make_tick(), 2, -14.0)
 	_add("zap", _make_zap(), 2, -9.0)
 	_add("teleport", _make_teleport(), 2, -8.0)
+	_add("boom", _make_boom(), 4, -6.0)
+	_add("thump", _make_thump(), 2, -4.0)
 	crafter.rune_entered.connect(func(slot: int) -> void:
 		_play("rune", 1.0, pow(2.0, SLOT_STEPS[slot % SLOT_STEPS.size()] / 12.0)))
 	crafter.fizzled.connect(func() -> void: _play("fizzle"))
 	crafter.cast_blocked.connect(func(_s: Dictionary) -> void: _play("fizzle", 0.6, 1.5))
 	crafter.pick_blocked.connect(func() -> void: _play("tick", 0.8, 0.55))
 	crafter.menu_toggled.connect(func(open: bool) -> void: _play("tick", 1.0, 1.25 if open else 0.85))
-	crafter.spell_created.connect(func(spell: Dictionary) -> void:
-		if SpellBook.is_built(spell):
-			return # the player's signals below play these
-		if SpellBook.is_passive(spell):
-			_play("passive")
-		else:
-			_play("cast", 1.0, _rng.randf_range(0.95, 1.05)))
+	crafter.cast_cooling.connect(func(_s: Dictionary) -> void: _play("tick", 0.6, 0.7))
+	crafter.spell_created.connect(_on_spell_created)
 	player.grapple_started.connect(func(_anchor: Vector3) -> void: _play("zap", 1.0, _rng.randf_range(0.95, 1.05)))
 	player.grapple_ended.connect(func() -> void: _play("ready", 0.5, 2.0))
 	player.eclipse_stepped.connect(func(_from: Vector3, _to: Vector3) -> void:
 		_play("teleport", 1.0, _rng.randf_range(0.95, 1.05)))
+	if combat:
+		combat.fireball_exploded.connect(func(_at: Vector3, _hits: int) -> void:
+			_play("boom", 1.0, _rng.randf_range(0.9, 1.1)))
+		combat.black_hole_imploded.connect(func(_at: Vector3, _hits: int) -> void: _play("boom", 1.0, 0.6))
+		combat.quake_hit.connect(func(_at: Vector3, _radius: float, _hits: int) -> void:
+			_play("thump", 1.0, _rng.randf_range(0.95, 1.05)))
 
 
 func _exit_tree() -> void:
 	for child in get_children():
 		(child as AudioStreamPlayer).stop()
+
+
+func _on_spell_created(spell: Dictionary) -> void:
+	match spell["id"]:
+		Player.TETHER, Player.ECLIPSE, Player.QUAKE:
+			return # their own sounds play when the player carries them out
+		&"sunlance":
+			_play("zap", 1.0, 1.8)
+		&"black_hole":
+			_play("cast", 1.0, 0.55)
+		_:
+			if SpellBook.is_passive(spell):
+				_play("passive")
+			else:
+				_play("cast", 1.0, _rng.randf_range(0.95, 1.05))
 
 
 func _play(id: String, volume := 1.0, pitch := 1.0) -> void:
@@ -174,6 +194,35 @@ func _make_teleport() -> AudioStreamWAV:
 		phase += TAU * lerpf(90.0, 520.0, k) / RATE
 		var env := minf(t / 0.02, 1.0) * (1.0 - smoothstep(0.32, 0.5, t))
 		out[i] = ((lp - lp2) * 1.2 + sin(phase) * 0.4) * env * 0.9
+	return _wav(out)
+
+
+## Explosion: a noise blast with a falling low tone.
+func _make_boom() -> AudioStreamWAV:
+	var n := int(0.7 * RATE)
+	var out := _buffer(n)
+	var lp := 0.0
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += _coef(lerpf(3000.0, 300.0, minf(t / 0.4, 1.0))) * (_rng.randf_range(-1.0, 1.0) - lp)
+		phase += TAU * lerpf(110.0, 38.0, minf(t / 0.5, 1.0)) / RATE
+		var env := minf(t / 0.004, 1.0) * exp(-t * 6.0)
+		out[i] = (lp * 1.4 + sin(phase) * 0.9) * env * 0.8
+	return _wav(out)
+
+
+## Quake: a deep thud with a gravelly tail.
+func _make_thump() -> AudioStreamWAV:
+	var n := int(0.8 * RATE)
+	var out := _buffer(n)
+	var lp := 0.0
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		phase += TAU * lerpf(70.0, 30.0, minf(t / 0.6, 1.0)) / RATE
+		lp += _coef(500.0) * (_rng.randf_range(-1.0, 1.0) - lp)
+		out[i] = (sin(phase) * exp(-t * 4.5) * 1.1 + lp * exp(-t * 9.0) * 1.2) * minf(t / 0.003, 1.0) * 0.85
 	return _wav(out)
 
 

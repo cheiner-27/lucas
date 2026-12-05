@@ -8,6 +8,7 @@ signal restart_requested
 signal clear_best_requested
 
 var _panel: PanelContainer
+var _buttons: HBoxContainer
 var _spell_option: OptionButton
 var _kit_buttons: Array[Button] = []
 var _kit_note: Label
@@ -37,6 +38,7 @@ func _ready() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 10)
 	box.add_child(buttons)
+	_buttons = buttons
 	_button(buttons, "Resume", func() -> void: resume_requested.emit())
 	_button(buttons, "Restart run", func() -> void: restart_requested.emit())
 	_button(buttons, "Clear best time", func() -> void: clear_best_requested.emit())
@@ -180,6 +182,15 @@ func _refresh_spells() -> void:
 		_kit_note.text = "%d of 4 picked. The order you pick in sets keys 1 to 4 (up, right, down, left)." % kit.size()
 	else:
 		_kit_note.text = "The order you pick in sets keys 1 to 4 (up, right, down, left). Unpick one to change."
+
+
+## Add a button to the row at the top (main.gd adds the level switch).
+func add_button(text: String, action: Callable) -> void:
+	_button(_buttons, text, action)
+	# Keep Quit last.
+	for child in _buttons.get_children():
+		if child is Button and (child as Button).text == "Quit":
+			_buttons.move_child(child, -1)
 
 
 func _toggle_fullscreen() -> void:

@@ -32,17 +32,17 @@ const ELEMENT_COLORS: Array[Color] = [
 const SPELLS: Array[Dictionary] = [
 	# Pure spells: one element.
 	{"id": &"fireball", "name": "Fireball", "elements": [Element.FIRE],
-		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Bolt that explodes where it hits"},
+		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Bolt that explodes where it hits", "built": true},
 	{"id": &"tidal_wave", "name": "Tidal Wave", "elements": [Element.WATER],
 		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Wave that shoves enemies back"},
 	{"id": &"quake", "name": "Quake", "elements": [Element.GROUND],
-		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Shockwave around you"},
+		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Shockwave around you", "built": true},
 	{"id": &"updraft", "name": "Updraft", "elements": [Element.AIR],
 		"kind": Kind.ACTIVE, "role": Role.MOVEMENT, "summary": "Wind throws you 9 m up"},
 	{"id": &"sunlance", "name": "Sunlance", "elements": [Element.LIGHT],
-		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Beam that pierces a line"},
+		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Beam that pierces a line", "built": true},
 	{"id": &"black_hole", "name": "Black Hole", "elements": [Element.DARK],
-		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Orb that pulls enemies in"},
+		"kind": Kind.ACTIVE, "role": Role.ATTACK, "summary": "Orb that pulls enemies in", "built": true},
 	# Pair spells: any code that uses both elements.
 	{"id": &"steam_jet", "name": "Steam Jet", "elements": [Element.FIRE, Element.WATER],
 		"kind": Kind.ACTIVE, "role": Role.MOVEMENT, "summary": "Jet-pack burst where you look"},

@@ -1,47 +1,53 @@
 # Spell crafting
 
-**Status:** the spell list below is a proposal for review. Two spells are built so you can feel moving and crafting together: **Void Tether** (the grapple) and **Eclipse Step** (an aimed teleport). The other 19 play a stand-in effect until the list is agreed. The three ways of typing a code are all playable.
+**Status:** the spell list below is a proposal for review. Six spells are built: two movement spells, **Void Tether** (the grapple) and **Eclipse Step** (an aimed teleport), and four damage spells, **Fireball**, **Sunlance**, **Quake** and **Black Hole**, which you can try on enemies in the swarm sandbox ([SWARM.md](SWARM.md)). The other 15 play a stand-in effect until the list is agreed. The three ways of typing a code are all playable.
 
 ## How crafting works
 
 - **Six elements:** Fire, Water, Ground, Air, Light, Dark.
 - **Kit:** at the start of a run you pick 4 of them. The order you pick them in sets their keys: 1, 2, 3, 4 for the number code, and up, right, down, left for the radial and the arrow keys.
 - **Code:** one to three presses, each adding an element from your kit. **Left click confirms**, casting whatever the code makes at that moment, so a pair spell needs only its two elements.
+- **The spell stays in hand.** After a cast, a left click with no code typed casts the same spell again. Typing a new code and clicking swaps it.
+- **Cooldowns.** Each spell has its own cooldown, shown as a sweep around the crosshair ring and as "READY IN 0.4 s". A click during it is refused. Spells that are not built yet share a 0.5 s cooldown.
 - **What a code makes** depends only on which elements are in it:
   - One element (pressed once or more) makes that element's **pure spell**. Fire is Fireball.
   - Two different elements, in any order or amount, make their **pair spell**. Fire, Air and Air, Fire are both Blast Jump.
   - Three different elements make nothing yet, and fizzle when clicked (see the decisions below).
 - A fourth press starts a new code.
 - **Active** spells fire on the click. **Passive** spells stay on: you have one passive slot, and casting another passive replaces it.
-- **Aimed** spells (both built ones) need something in range under the crosshair. With nothing in range the click is refused and the code is kept, so you can aim and click again.
+- **Aimed** spells (Void Tether and Eclipse Step) need something in range under the crosshair. With nothing in range the click is refused and the code is kept, so you can aim and click again.
 
 So any kit can make 10 spells: 4 pure spells and 6 pair spells.
 
-## The two built spells
+## The built spells
 
 | Spell | Code | What it does | How to use it |
 | --- | --- | --- | --- |
 | **Void Tether** | Air + Dark | Latches onto the surface under the crosshair, up to 35 m away, and reels you in: a 9 m/s kick toward the anchor, then pulling up to 26 m/s, with sideways drift fading out and a quarter of normal gravity. It ends when you arrive (popping you up 5 m/s to clear a ledge lip), after 2 s, if you get snagged, or when you crouch. | Jump to let go early: you keep all your speed and get a 6 m/s hop. Your double jump is refilled when the tether latches. Hold W as you arrive at a ledge and the mantle takes over. |
 | **Eclipse Step** | Light + Dark | Teleports you to the spot under the crosshair, up to 25 m away, keeping your speed. Aim at a floor to stand on it; at a wall up to 1.6 m below its top to land on top of it; at a taller wall to arrive on the floor in front of it; at open sky to arrive in mid-air. If the body doesn't fit where you aim, it backs off along your line of sight until it does. | A marker shows where you would arrive: a ring, a body-sized column and a beam of light. Use it to cross gaps, climb onto ledges, or keep a slide going somewhere else. |
+| **Fireball** | Fire | A bolt flies at 38 m/s to whatever is under the crosshair and explodes on the first wall or enemy it meets: 45 damage in a 4 m blast, falling off to half at the edge, knocking enemies back. 0.6 s cooldown. | The everyday attack. Basic enemies have 30 health, so the middle of the blast kills. |
+| **Sunlance** | Light | An instant beam along the crosshair, out to 40 m or the first wall: 70 damage to every enemy within 1 m of the line. 1.2 s cooldown. | Line up a column of enemies and go through all of them. |
+| **Quake** | Ground | On the ground: 50 damage in an 8 m blast around you, throwing enemies back and up. In the air: you slam down at 32 m/s first, and the blast grows with how hard you land (+0.12 m per m/s). 3 s cooldown. | Jump, cast it at the top, and land in the middle of a crowd. |
+| **Black Hole** | Dark | An orb drifts forward at 9 m/s, stopping at walls, and drags every enemy within 9 m toward it for 3 s, hurting the ones close in. Then it implodes: 90 damage in 5 m. 6 s cooldown. | Pull a spread-out swarm into a knot, then follow up with Fireball or Quake. |
 
 While your code makes one of them, a marker shows the target: an orb where the tether would latch, or the arrival marker for the teleport. The crosshair says **NO TARGET IN RANGE** when there is nothing to aim at.
 
-**Tuning:** press F1. Both spells have their own group in the tuning panel ("Spell: Void Tether" and "Spell: Eclipse Step"), and changes apply while you play. The defaults live in `player/movement_settings.gd`.
+**Tuning:** press F1 and open the **Spells** tab (Movement and, in the sandbox, Enemies have their own tabs). Every built spell has its own group there, cooldown included, and changes apply while you play. "Copy .tres" copies the changes in the format of `spells/spell_default.tres`, which holds the defaults.
 
 ## The list
 
-Numbers are starting guesses for tuning. For scale: blink is 9 m, a jump is 1.4 m, sprint is 12 m/s. **Built** marks the two that work.
+Numbers are starting guesses for tuning. For scale: blink is 9 m, a jump is 1.4 m, sprint is 12 m/s. **Built** marks the six that work.
 
 ### Pure spells (one element)
 
 | Code | Spell | Type | What it does |
 | --- | --- | --- | --- |
-| Fire | Fireball | Active, attack | A bolt that explodes where it hits, 4 m blast. |
+| Fire | Fireball | Active, attack | **Built.** A bolt that explodes where it hits, 4 m blast. |
 | Water | Tidal Wave | Active, attack | A 6 m wide wave rolls 20 m forward, shoving enemies back. |
-| Ground | Quake | Active, attack | A shockwave around you (8 m) knocks enemies down. Cast in the air, you slam down first. |
+| Ground | Quake | Active, attack | **Built.** A shockwave around you (8 m) knocks enemies down. Cast in the air, you slam down first. |
 | Air | Updraft | Active, movement | A column of wind throws you about 9 m straight up. You keep your horizontal speed. |
-| Light | Sunlance | Active, attack | A beam that pierces everything in a line, out to 40 m. |
-| Dark | Black Hole | Active, attack | A slow orb that pulls enemies into a knot for 3 s, then implodes. |
+| Light | Sunlance | Active, attack | **Built.** A beam that pierces everything in a line, out to 40 m. |
+| Dark | Black Hole | Active, attack | **Built.** A slow orb that pulls enemies into a knot for 3 s, then implodes. |
 
 ### Pair spells (two elements, any order)
 
@@ -77,7 +83,7 @@ Numbers are starting guesses for tuning. For scale: blink is 9 m, a jump is 1.4 
    - *Exact codes*, like Helldivers: each spell has one exact sequence and every other sequence does nothing. Memorizing is the skill; only hand-picked codes work.
 2. **Three different elements** (for example Fire, Water, Air) currently fizzle. They could become 20 rare "ultimate" spells later.
 3. **Passives:** one slot (this list), or more?
-4. **Limits:** a cooldown per spell, a mana bar, or only the time it takes to type the code? The built spells have no limit yet.
+4. **Limits:** now that your spell stays in hand, typing is no longer the limit, so each spell has a cooldown (tunable). Is a cooldown per spell right, or would a shared mana bar feel better?
 5. **Kit size:** 4 is assumed from the 1 to 4 digits.
 
 ## The input prototypes
@@ -86,21 +92,22 @@ Three ways to type a code, to find out which feels best. Switch between them wit
 
 | Prototype | How it works | Movement while crafting |
 | --- | --- | --- |
-| **A. Number code** (default) | Right click opens the mix menu, which lists every spell your kit makes and the keys for it. Press 1 to 3 digits, then left click to cast; the menu closes. Right click again closes it without casting. | Full, and you can aim while the menu is open. Right click no longer blinks in this mode (E and mouse button 4 still do). |
+| **A. Number code** (default) | Right click opens the mix menu, which lists every spell your kit makes and the keys for it. Press 1 to 3 digits, then left click to cast; the menu closes. Right click again closes it without casting. With the menu closed, left click casts the spell in hand. | Full, and you can aim while the menu is open. Right click no longer blinks in this mode (E and mouse button 4 still do). |
 | **B. Radial** | Hold Tab and flick the mouse toward an element. Each pick opens the next wheel further out in that direction, and every direction is labeled with the spell it would make. Directions that would make nothing cannot be picked. Let go of Tab when the label says what you want: the wheel closes and the code stays, so you can aim, then left click to cast. Tapping Tab clears the code. | Full, but the mouse cannot turn you while the wheel is open. |
 | **C. Arrow keys** | Press 1 to 3 arrow keys at any time; a recipe list appears while you type. Left click casts. The code waits for the click with no time limit, so you can aim first. | WASD only; the arrow keys stop moving you in this mode. |
 
 **Radial sensitivity.** A pick needs the mouse movement that would turn your view 14 degrees at your mouse sensitivity (about 200 counts at the default 0.07), so it feels the same at any mouse DPI. After each pick the mouse is ignored for 0.15 s, so the end of a flick cannot pick again in the next wheel. Both numbers are constants at the top of `spells/spell_crafter.gd`.
 
-In every prototype, the crosshair shows what a left click would cast and the staff crystal takes that spell's color. Casting a spell that is not built yet plays a stand-in: a bolt for attacks, a ring at your feet for movement, and a passive fills the passive slot shown at the bottom left.
+In every prototype, the crosshair shows what a left click would cast (the code being typed, or else the spell in hand, with its cooldown) and the staff crystal takes that spell's color. The kit bar at the bottom left shows the spell in hand and the passive. Casting a spell that is not built yet plays a stand-in: a bolt for attacks, a ring at your feet for movement, and a passive fills the passive slot shown at the bottom left.
 
 Gamepad (mapped, but not yet tried with a controller): the left bumper opens the mix menu (A) or the radial (B), the D-pad types the code (A and C) or picks in the radial (B, which also takes the right stick), and the right trigger casts.
 
 ## Tests
 
-`tests/test_runner.gd` has 16 spell tests alongside the 23 movement tests.
+`tests/test_runner.gd` has 19 spell tests and 7 swarm tests alongside the 23 movement tests.
 
 - **Crafting:** the table has one pure spell per element and one spell per pair; codes ignore order and repeats; every one of the 15 kits keeps the balance promise above.
+- **In hand and cooldowns:** a cast spell stays in hand and recasts with a click, a click during its cooldown is refused, a passive doesn't replace it, a new code swaps it, and a kit that can no longer make it drops it.
 - **Each prototype's input flow:** this includes the radial's pick distance, the pause after a pick, release to keep and tap to clear.
 - **Aimed spells:** a click with nothing in range is refused and keeps the code.
 - **Resets:** pausing, or switching prototype or kit, starts clean.
@@ -108,15 +115,19 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 - **Casting path:** a spell requested by the crafter reaches the player on the next tick.
 - **Void Tether:** reels you to the anchor at full speed, keeps your speed when you jump off, and does nothing out of range.
 - **Eclipse Step:** lands you on floors, on ledges and in front of tall walls, keeping your speed. A random-aim test in a room full of boxes checks it never leaves you inside geometry or outside the room.
+- **Quake:** goes off at once on the ground; in the air it slams you down and goes off on landing.
+- **Damage spells on a swarm:** a Fireball bursts in a crowd and kills the middle of it, a Sunlance kills a whole row and misses enemies beside it, Quake kills a ring of enemies 4 m out and spares one 14 m out, and a Black Hole drags enemies in and then implodes.
+- **The swarm itself:** enemies find their way round a wall, a crowd keeps its spacing, and blasts, beams and pulls hit exactly the enemies they should.
 
 ## Code map
 
 | Path | What it is |
 | --- | --- |
 | `spells/spell_book.gd` | The elements and the spell list above, and the rule that turns a code into a spell. Change the list here and in this document together. |
-| `spells/spell_crafter.gd` | Your kit, the code being typed and the passive slot. Reads input for whichever prototype is active and reports a cast. |
-| `player/player.gd` | Carries out the built spells: the GRAPPLE movement state and the teleport, under "Spells". Casts arrive in the `InputFrame` like any other button, so tests and the demo bot use the same path. |
-| `player/movement_settings.gd` | The built spells' tuning, alongside the movement numbers. |
+| `spells/spell_crafter.gd` | Your kit, the code being typed, the spell in hand, cooldowns and the passive slot. Reads input for whichever prototype is active and reports a cast. |
+| `player/player.gd` | Carries out the movement half of the built spells: the GRAPPLE state, the teleport and Quake's slam, under "Spells". Casts arrive in the `InputFrame` like any other button, so tests and the demo bot use the same path. |
+| `spells/spell_combat.gd` | Carries out the damage spells: Fireball, Sunlance, Black Hole, and Quake's blast. Hits go to the swarm when the level has one. |
+| `spells/spell_settings.gd`, `spells/spell_default.tres` | Every built spell's numbers, cooldowns included: the Spells tab of the F1 panel, and its defaults. |
 | `ui/spell_hud.gd` | The mix menu, the radial's wheels, the code strip by the crosshair and the kit bar. |
 | `spells/spell_fx.gd`, `audio/spell_audio.gd` | The tether, the aim markers, the teleport bursts, the stand-ins for unbuilt spells, and synthesized sounds. |
 | `core/game_settings.gd` | Saves the live prototype and your kit, and swaps the two shared bindings (right click, arrow keys) when the prototype changes. |

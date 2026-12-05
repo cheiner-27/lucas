@@ -5,9 +5,10 @@
 [ext_resource type="PackedScene" path="res://player/player.tscn" id="3_player"]
 [ext_resource type="Script" path="res://level/time_trial.gd" id="4_trial"]
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" node_paths=PackedStringArray("level")]
 process_mode = 3
 script = ExtResource("1_main")
+level = NodePath("Playground")
 
 [node name="Playground" parent="." instance=ExtResource("2_level")]
 process_mode = 1

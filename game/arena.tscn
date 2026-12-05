@@ -1,0 +1,38 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://level/arena.gd" id="2_arena"]
+[ext_resource type="PackedScene" path="res://player/player.tscn" id="3_player"]
+[ext_resource type="Script" path="res://level/time_trial.gd" id="4_trial"]
+[ext_resource type="Script" path="res://enemies/enemy_swarm.gd" id="5_swarm"]
+[ext_resource type="Resource" path="res://enemies/enemy_default.tres" id="6_enemies"]
+
+[node name="Main" type="Node3D" node_paths=PackedStringArray("level")]
+process_mode = 3
+script = ExtResource("1_main")
+level = NodePath("Arena")
+
+[node name="Arena" type="Node3D" parent="."]
+process_mode = 1
+script = ExtResource("2_arena")
+
+[node name="Spawn" type="Marker3D" parent="Arena"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 12)
+
+[node name="Course" type="Node3D" parent="Arena"]
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+process_mode = 1
+
+[node name="TimeTrial" type="Node" parent="." node_paths=PackedStringArray("player", "course", "spawn")]
+process_mode = 1
+script = ExtResource("4_trial")
+player = NodePath("../Player")
+course = NodePath("../Arena/Course")
+spawn = NodePath("../Arena/Spawn")
+
+[node name="Swarm" type="Node3D" parent="." node_paths=PackedStringArray("target")]
+process_mode = 1
+script = ExtResource("5_swarm")
+target = NodePath("../Player")
+settings = ExtResource("6_enemies")

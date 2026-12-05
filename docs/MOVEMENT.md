@@ -23,8 +23,8 @@ A first-person movement playground for the wizard roguelite: a sky island with a
 | Jump at a rune-marked blue wall, hold W | Wall run. Jump again to wall jump |
 | Jump at a ledge, hold W | Mantle. Low ledges are vaulted just by running into them |
 | R | Restart the run |
-| Esc | Pause menu and player settings |
-| F1 | Live movement tuning panel |
+| Esc | Pause menu: player settings, spell kit, and the switch to the swarm sandbox ([SWARM.md](SWARM.md)) |
+| F1 | Live tuning panel: Movement, Spells and (in the sandbox) Enemies tabs |
 | H | Show or hide the help panel |
 | F3 | Debug readout |
 | F4 | Slow motion: 1x, 0.5x, 0.25x |
@@ -59,7 +59,7 @@ The player script only moves the body. Everything you see and hear listens to it
 
 ## Tuning
 
-- **In game:** press F1. Every value in `MovementSettings` gets a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them.
+- **In game:** press F1. The Movement tab gives every value in `MovementSettings` a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the tab's changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them. The Spells tab (and the Enemies tab in the swarm sandbox) works the same way with its own defaults file.
 - **In the editor:** open `game/player/movement_default.tres` in the inspector. Every field has a tooltip.
 - **Player settings** (Esc): mouse sensitivity in degrees per mouse count (0.07 matches Source games at 3.2), FOV, gamepad look speed, head bob, screen shake, invert Y, speed lines and sprint mode. Saved to `user://settings.cfg`.
 
@@ -76,8 +76,8 @@ The demo bot finishes in **24.08 s**.
 From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
-# 39 tests: 23 movement tests in tiny generated arenas, driven by scripted
-# input, and 16 spell tests (see SPELLS.md)
+# 49 tests: 23 movement tests in tiny generated arenas, driven by scripted
+# input, then 19 spell tests and 7 swarm tests (see SPELLS.md)
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall
 
@@ -120,7 +120,8 @@ godot --headless --path game --script res://tools/build_level.gd
 | `player/movement_settings.gd` | Every movement number, with ranges and tooltips. |
 | `player/camera_rig.gd`, `player/viewmodel.gd` | Camera feel and the staff. |
 | `level/time_trial.gd` | Rings, splits, checkpoints, records. |
-| `spells/` | Spell crafting prototypes: see [SPELLS.md](SPELLS.md). |
+| `spells/` | Spell crafting and the built spells: see [SPELLS.md](SPELLS.md). |
+| `enemies/`, `level/arena.gd`, `arena.tscn` | The swarm sandbox: see [SWARM.md](SWARM.md). |
 | `ui/`, `fx/`, `audio/` | HUD, menus, tuning panel, shaders, synthesized sound. |
 | `tools/` | Level builder, screenshots, demo bot, web build, input map setup. |
 | `tests/` | Unit tests and the course run. |

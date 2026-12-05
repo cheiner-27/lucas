@@ -48,6 +48,7 @@ func _ready() -> void:
 		_press_pop = 1.0
 		_since_press = 0.0)
 	crafter.cast_blocked.connect(func(_spell: Dictionary) -> void: _blocked_time = 0.7)
+	crafter.cast_cooling.connect(func(_spell: Dictionary) -> void: _blocked_time = 0.35)
 	crafter.spell_created.connect(_on_spell_created)
 
 
@@ -122,7 +123,14 @@ func _draw_kit_bar() -> void:
 			_text_center(under.x, under.y + 5.0, str(i + 1), 15, UiTheme.TEXT, 3)
 		else:
 			_draw_arrow(under, i, 6.0, UiTheme.TEXT)
-	var px := 46.0 + SpellBook.KIT_SIZE * 56.0
+	# Right of the badges and clear of the header line above them.
+	var px := 330.0
+	_text(Vector2(px, y - 34.0), "IN HAND", 12, UiTheme.DIM, 3)
+	if crafter.in_hand.is_empty():
+		_text(Vector2(px, y - 14.0), "none", 16, Color(UiTheme.DIM, 0.6), 4)
+	else:
+		_text(Vector2(px, y - 14.0), str(crafter.in_hand["name"]), 16, SpellBook.color_of(crafter.in_hand), 4)
+	y += 18.0
 	_text(Vector2(px, y - 8.0), "PASSIVE", 12, UiTheme.DIM, 3)
 	if crafter.passive.is_empty():
 		_text(Vector2(px, y + 12.0), "none", 16, Color(UiTheme.DIM, 0.6), 4)
@@ -131,20 +139,27 @@ func _draw_kit_bar() -> void:
 	_text(Vector2(26.0, size.y - 52.0), scheme_hint(), 14, UiTheme.DIM, 3)
 
 
-## What a left click would cast right now, by the crosshair.
+## What a left click would cast right now, by the crosshair: the code being
+## typed if there is one, otherwise the spell in hand. A sweep around the ring
+## shows the cooldown.
 func _draw_ready(c: Vector2) -> void:
-	if crafter.code.is_empty():
-		return
-	var spell := crafter.preview()
-	if spell.is_empty():
+	var typing := not crafter.code.is_empty()
+	var spell := crafter.preview() if typing else crafter.in_hand
+	if typing and spell.is_empty():
 		draw_arc(c, 40.0, 0.0, TAU, 48, Color(RED, 0.6), 2.4, true)
 		_text_center(c.x, c.y + 68.0, "NOTHING", 18, RED, 5)
 		_text_center(c.x, c.y + 86.0, "THREE DIFFERENT ELEMENTS", 12, UiTheme.TEXT, 3)
 		return
+	if spell.is_empty():
+		return
 	var col := SpellBook.color_of(spell)
 	var how := "LEFT CLICK: SWITCH ON" if SpellBook.is_passive(spell) else "LEFT CLICK"
 	var how_col := UiTheme.TEXT
-	if SpellBook.is_aimed(spell) and crafter.can_cast.is_valid() and not crafter.can_cast.call(spell):
+	var cooling := crafter.cooldown_fraction(spell)
+	if cooling > 0.0:
+		how = "READY IN %.1f s" % crafter.cooldown_left(spell)
+		how_col = UiTheme.DIM
+	elif SpellBook.is_aimed(spell) and crafter.can_cast.is_valid() and not crafter.can_cast.call(spell):
 		how = "NO TARGET IN RANGE"
 		how_col = RED
 		col = col.lerp(RED, 0.5)
@@ -153,8 +168,16 @@ func _draw_ready(c: Vector2) -> void:
 	var shake := Vector2(sin(_time * 70.0), 0.0) * 5.0 * _blocked_time
 	var r := 40.0 + _press_pop * 8.0
 	draw_arc(c, r, 0.0, TAU, 48, Color(0, 0, 0, 0.35), 5.0, true)
-	draw_arc(c, r, 0.0, TAU, 48, Color(col, 0.65 + 0.25 * sin(_time * 6.0)), 2.4, true)
-	_text_center(c.x + shake.x, c.y + 68.0, str(spell["name"]).to_upper(), 18, col, 5)
+	if cooling > 0.0:
+		# The ring refills clockwise from the top as the cooldown runs out.
+		var ready_part := 1.0 - cooling
+		draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * ready_part, 48, Color(col, 0.85), 2.4, true)
+		draw_arc(c, r, -PI * 0.5 + TAU * ready_part, PI * 1.5, 48, Color(col, 0.18), 2.4, true)
+	else:
+		draw_arc(c, r, 0.0, TAU, 48, Color(col, 0.65 + 0.25 * sin(_time * 6.0)), 2.4, true)
+	# The spell in hand is shown smaller than a code being typed.
+	var size_name := 18 if typing else 15
+	_text_center(c.x + shake.x, c.y + 68.0, str(spell["name"]).to_upper(), size_name, col, 5)
 	_text_center(c.x + shake.x, c.y + 86.0, how, 12, how_col, 3)
 
 

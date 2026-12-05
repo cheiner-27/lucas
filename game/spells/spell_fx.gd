@@ -50,27 +50,27 @@ func _ready() -> void:
 	line.height = 1.0
 	line.radial_segments = 6
 	line.rings = 1
-	_tether = _overlay_mesh(line, _glow(tether_color.lightened(0.3), 0.9))
-	_anchor_orb = _overlay_mesh(_sphere_mesh(0.16), _glow(tether_color.lightened(0.4), 0.9))
-	_tether_marker = _overlay_mesh(_sphere_mesh(0.12), _glow(tether_color.lightened(0.3), 0.8))
+	_tether = _overlay_mesh(line, glow(tether_color.lightened(0.3), 0.9))
+	_anchor_orb = _overlay_mesh(sphere_mesh(0.16), glow(tether_color.lightened(0.4), 0.9))
+	_tether_marker = _overlay_mesh(sphere_mesh(0.12), glow(tether_color.lightened(0.3), 0.8))
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.36
 	ring.outer_radius = 0.5
 	ring.rings = 32
 	ring.ring_segments = 6
-	_eclipse_ring = _overlay_mesh(ring, _glow(eclipse_color.lightened(0.3), 0.85))
+	_eclipse_ring = _overlay_mesh(ring, glow(eclipse_color.lightened(0.3), 0.85))
 	var column := CylinderMesh.new()
 	column.top_radius = Player.RADIUS
 	column.bottom_radius = Player.RADIUS
 	column.height = Player.STAND_HEIGHT
 	column.radial_segments = 16
-	_eclipse_column = _overlay_mesh(column, _glow(eclipse_color, 0.28))
+	_eclipse_column = _overlay_mesh(column, glow(eclipse_color, 0.28))
 	var beam := CylinderMesh.new()
 	beam.top_radius = 0.03
 	beam.bottom_radius = 0.03
 	beam.height = 6.0
 	beam.radial_segments = 6
-	_eclipse_beam = _overlay_mesh(beam, _glow(eclipse_color.lightened(0.4), 0.6))
+	_eclipse_beam = _overlay_mesh(beam, glow(eclipse_color.lightened(0.4), 0.6))
 	player.grapple_started.connect(func(anchor: Vector3) -> void:
 		_tether_out = 0.0
 		_burst(_sphere(), anchor, tether_color, 0.1, 0.9, 0.25))
@@ -100,8 +100,8 @@ func _process(delta: float) -> void:
 	_anchor_orb.visible = grappling
 	if grappling:
 		_tether_out = minf(_tether_out + delta / TETHER_SHOOT_TIME, 1.0)
-		var from := _staff_tip()
-		_stretch(_tether, from, from.lerp(player.grapple_anchor, _tether_out))
+		var from := staff_tip()
+		stretch(_tether, from, from.lerp(player.grapple_anchor, _tether_out))
 		_anchor_orb.global_position = player.grapple_anchor
 		_anchor_orb.scale = Vector3.ONE * (1.0 + 0.25 * sin(_time * 18.0))
 	_update_markers()
@@ -166,9 +166,12 @@ func _physics_process(delta: float) -> void:
 		s["age"] = float(s["age"]) + delta
 		var t := clampf(float(s["age"]) / float(s["life"]), 0.0, 1.0)
 		var node: Node3D = s["node"]
-		node.scale = Vector3.ONE * lerpf(s["from"], s["to"], 1.0 - pow(1.0 - t, 3.0))
+		var radius := lerpf(s["from"], s["to"], 1.0 - pow(1.0 - t, 3.0))
+		node.scale = Vector3.ONE * radius
 		var mat: StandardMaterial3D = s["material"]
-		mat.albedo_color.a = 0.85 * (1.0 - t)
+		# Seen from inside, a blast would wash the whole screen out.
+		var inside := rig.camera.global_position.distance_to(node.global_position) < radius
+		mat.albedo_color.a = 0.85 * (1.0 - t) * (0.2 if inside else 1.0)
 		if t >= 1.0:
 			node.queue_free()
 			_bursts.remove_at(i)
@@ -180,7 +183,7 @@ func _screen_scale(point: Vector3, per_meter: float) -> float:
 	return maxf(1.0, rig.camera.global_position.distance_to(point) * per_meter)
 
 
-func _staff_tip() -> Vector3:
+func staff_tip() -> Vector3:
 	if staff:
 		return staff.crystal_position()
 	return rig.camera.global_transform * STAFF_TIP
@@ -188,7 +191,7 @@ func _staff_tip() -> Vector3:
 
 func _fire_bolt(color: Color) -> void:
 	var cam := rig.camera.global_transform
-	var start := _staff_tip()
+	var start := staff_tip()
 	var aim_from := cam.origin
 	var aim_to := aim_from - cam.basis.z * AIM_RANGE
 	var q := PhysicsRayQueryParameters3D.create(aim_from, aim_to, Player.WORLD_MASK, [player.get_rid()])
@@ -196,12 +199,12 @@ func _fire_bolt(color: Color) -> void:
 	var target: Vector3 = hit["position"] if not hit.is_empty() else aim_to
 	var bolt := Node3D.new()
 	var core := MeshInstance3D.new()
-	core.mesh = _sphere_mesh(0.11)
-	core.material_override = _glow(color.lightened(0.55), 1.0)
+	core.mesh = sphere_mesh(0.11)
+	core.material_override = glow(color.lightened(0.55), 1.0)
 	bolt.add_child(core)
 	var halo := MeshInstance3D.new()
-	halo.mesh = _sphere_mesh(0.28)
-	halo.material_override = _glow(color, 0.45)
+	halo.mesh = sphere_mesh(0.28)
+	halo.material_override = glow(color, 0.45)
 	bolt.add_child(halo)
 	var light := OmniLight3D.new()
 	light.light_color = color
@@ -214,10 +217,21 @@ func _fire_bolt(color: Color) -> void:
 	_bolts.append({"node": bolt, "dir": (target - start).normalized(), "life": BOLT_LIFE, "color": color})
 
 
+## A glowing sphere that grows from `from` to `to` meters and fades over
+## `life` seconds. Used by SpellCombat too.
+func burst_sphere(at: Vector3, color: Color, from: float, to: float, life: float) -> void:
+	_burst(_sphere(), at, color, from, to, life)
+
+
+## A flat glowing ring that grows and fades, like a shockwave on the ground.
+func burst_ring(at: Vector3, color: Color, from: float, to: float, life: float) -> void:
+	_burst(_ring(), at, color, from, to, life)
+
+
 func _burst(mesh: Mesh, at: Vector3, color: Color, from: float, to: float, life: float) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	var mat := _glow(color, 0.85)
+	var mat := glow(color, 0.85)
 	node.material_override = mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
@@ -241,7 +255,7 @@ func _overlay_mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
 
 
 ## Point a unit-height cylinder from `from` to `to`.
-static func _stretch(node: Node3D, from: Vector3, to: Vector3) -> void:
+static func stretch(node: Node3D, from: Vector3, to: Vector3) -> void:
 	var d := to - from
 	var length := d.length()
 	if length < 0.001:
@@ -266,10 +280,10 @@ func _ring() -> Mesh:
 
 
 func _sphere() -> Mesh:
-	return _sphere_mesh(1.0)
+	return sphere_mesh(1.0)
 
 
-static func _sphere_mesh(radius: float) -> SphereMesh:
+static func sphere_mesh(radius: float) -> SphereMesh:
 	var m := SphereMesh.new()
 	m.radius = radius
 	m.height = radius * 2.0
@@ -278,7 +292,7 @@ static func _sphere_mesh(radius: float) -> SphereMesh:
 	return m
 
 
-static func _glow(color: Color, alpha: float) -> StandardMaterial3D:
+static func glow(color: Color, alpha: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
