@@ -1,0 +1,21 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fx/world_toon.gdshader" id="1_fmfpe"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_fmfpe")
+shader_parameter/albedo = Color(0.9, 0.56, 0.42, 1)
+shader_parameter/top_albedo = Color(0.99, 0.82, 0.6, 1)
+shader_parameter/top_blend = 1.0
+shader_parameter/toon_softness = null
+shader_parameter/grid_color = null
+shader_parameter/grid_minor = null
+shader_parameter/grid_major = null
+shader_parameter/grid_minor_strength = null
+shader_parameter/grid_major_strength = null
+shader_parameter/ink_color = null
+shader_parameter/ink_width = null
+shader_parameter/rune_color = null
+shader_parameter/rune_strength = null
+shader_parameter/rune_spacing = null

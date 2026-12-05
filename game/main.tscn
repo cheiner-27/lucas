@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://level/playground.tscn" id="2_level"]
+[ext_resource type="PackedScene" path="res://player/player.tscn" id="3_player"]
+[ext_resource type="Script" path="res://level/time_trial.gd" id="4_trial"]
+
+[node name="Main" type="Node3D"]
+process_mode = 3
+script = ExtResource("1_main")
+
+[node name="Playground" parent="." instance=ExtResource("2_level")]
+process_mode = 1
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+process_mode = 1
+
+[node name="TimeTrial" type="Node" parent="." node_paths=PackedStringArray("player", "course", "spawn", "portal")]
+process_mode = 1
+script = ExtResource("4_trial")
+player = NodePath("../Player")
+course = NodePath("../Playground/Course")
+spawn = NodePath("../Playground/Spawn")
+portal = NodePath("../Playground/Portal")

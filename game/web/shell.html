@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+<title>$GODOT_PROJECT_NAME</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful game box art, short and direct.
+   IDEA: the loading screen is the game's own golden-hour sky.
+   PICTURE: the floating island and wizard tower, cel-shaded with ink lines.
+   COLOUR and TYPE: sky blue to peach, violet ink, gold and rune cyan; Fredoka.
+   LAYOUT: one centred column: island, title, progress, controls. */
+:root{color-scheme:light;--ink:#2a1846;--gold:#ffc847;--rune:#73e6ff;--card:rgba(255,250,244,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#e8c9a8;touch-action:none}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+#canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
+#canvas:focus{outline:none}
+#status{position:fixed;inset:0;display:flex;overflow:auto;
+  background:linear-gradient(#3f7fd6 0%,#7ea3dc 38%,#e9c39f 74%,#e8d3c4 100%)}
+#status.gone{opacity:0;pointer-events:none;transition:opacity .45s}
+.wrap{margin:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+  gap:clamp(18px,3vw,48px);padding:clamp(16px,3vh,32px) 16px;max-width:1180px}
+.hero,.side{display:flex;flex-direction:column;align-items:center;gap:clamp(10px,1.8vh,16px)}
+.hero{flex:1 1 420px;max-width:560px}
+.side{flex:0 1 380px}
+.hero>*,.side>*{flex:none}
+.pic{width:min(440px,86vw);height:auto;filter:drop-shadow(0 10px 18px rgba(42,24,70,.18))}
+.float{animation:bob 5s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+@media (prefers-reduced-motion:reduce){.float{animation:none}}
+h1{font:600 clamp(30px,5.4vw,48px)/1.05 Fredoka,system-ui,sans-serif;margin:0;text-align:center;text-wrap:balance;
+  color:#fff;text-shadow:0 2px 0 var(--ink),0 -2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 5px 0 rgba(42,24,70,.35)}
+.tag{margin:0;max-width:34em;text-align:center;font-size:16px;color:#fff;text-shadow:0 1px 2px rgba(42,24,70,.7)}
+.bar{width:min(420px,86vw);height:16px;border-radius:9px;background:rgba(42,24,70,.25);border:2px solid var(--ink);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ffe08a);transition:width .2s}
+.msg{margin:-6px 0 0;font:500 15px/1.3 Fredoka,system-ui,sans-serif;color:var(--ink)}
+.keys{display:grid;grid-template-columns:auto auto;gap:6px 14px;align-items:center;background:var(--card);
+  border:2px solid var(--ink);border-radius:14px;padding:14px 18px;font-size:14px;max-width:min(560px,92vw)}
+.keys div{display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap}
+kbd{font:600 13px/1 Fredoka,system-ui,sans-serif;background:#fff;border:2px solid var(--ink);border-bottom-width:4px;
+  border-radius:7px;padding:4px 7px;white-space:nowrap}
+.note{margin:0;font-size:13px;color:var(--ink);text-align:center;max-width:36em}
+.err{display:none;max-width:34em;background:#fff3f0;border:2px solid #9b2c3a;color:#5b1520;border-radius:12px;padding:12px 16px;text-align:center}
+@media (max-width:600px){.keys{grid-template-columns:auto 1fr;font-size:13px}}
+@media (max-height:600px){.pic{width:min(320px,60vw)}}
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+<noscript>This game needs JavaScript.</noscript>
+
+<div id="status"><div class="wrap">
+  <div class="hero">
+  <svg class="pic" viewBox="0 0 480 270" role="img" aria-label="A floating sky island with a wizard tower and a glowing wall">
+    <g fill="#f4ecf4" stroke="#b7a4cf" stroke-width="3">
+      <path d="M18 226c0-14 18-22 32-16 6-16 34-18 42-4 14-8 34 0 32 16 12 2 14 20 0 22H30c-14 0-18-12-12-18z"/>
+      <path d="M356 238c0-12 16-20 28-14 6-14 30-16 38-4 12-6 30 2 28 14 10 2 12 18 0 18H366c-12 0-16-8-10-14z"/>
+    </g>
+    <g class="float" stroke="#2a1846" stroke-width="3" stroke-linejoin="round">
+      <path d="M118 170h244l-16 26H134z" fill="#d6b08e"/>
+      <path d="M142 196h196l-22 22H166z" fill="#c39a7c"/>
+      <path d="M178 218h124l-20 18h-84z" fill="#a98370"/>
+      <path d="M214 236h52l-14 14h-24z" fill="#8f6d60"/>
+      <path d="M104 160h272v12H104z" fill="#d6b08e"/>
+      <path d="M104 150h272v12H104z" fill="#cfe9a9"/>
+      <path d="M128 92h22v58h-22z" fill="#3747a8"/>
+      <g stroke="#73e6ff" stroke-width="3" stroke-linecap="round"><path d="M133 104h12M133 122h12M133 140h12"/></g>
+      <path d="M300 64h34v86h-34z" fill="#f6eef4"/>
+      <path d="M296 60h42v10h-42z" fill="#ffc847"/>
+      <path d="M294 60l23-44 23 44z" fill="#c9aee6"/>
+      <path d="M308 86h6v10h-6zM322 110h6v10h-6z" fill="#ffc847" stroke-width="2"/>
+      <path d="M186 132h44v18h-44z" fill="#e9d9c6"/>
+    </g>
+    <path d="M160 88c40-58 104-66 150-40" fill="none" stroke="#ffc847" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 12"/>
+    <path d="M318 40l8 8-8 8-8-8z" fill="#73e6ff" stroke="#2a1846" stroke-width="2.5"/>
+  </svg>
+  <h1>$GODOT_PROJECT_NAME</h1>
+  <p class="tag">The movement for a wizard FPS bullet heaven. Sprint, slide, wall run, double jump and blink through a nine-ring time trial.</p>
+  <div class="bar" aria-hidden="true"><i id="fill"></i></div>
+  <p class="msg" id="msg" role="status">Loading</p>
+  <div class="err" id="err"></div>
+  </div>
+  <div class="side">
+  <div class="keys" aria-label="Controls">
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div><span>move, mouse to look</span>
+    <div><kbd>Space</kbd></div><span>jump, again in the air to double jump</span>
+    <div><kbd>Shift</kbd></div><span>sprint</span>
+    <div><kbd>C</kbd></div><span>slide while running</span>
+    <div><kbd>E</kbd><kbd>Right mouse</kbd></div><span>blink, two charges</span>
+    <div><kbd>R</kbd></div><span>restart the run</span>
+    <div><kbd>Esc</kbd></div><span>pause and settings</span>
+    <div><kbd>F1</kbd></div><span>tune the movement live</span>
+  </div>
+  <p class="note">Needs a keyboard and mouse, or a gamepad. Click the game to lock the mouse.</p>
+  </div>
+</div></div>
+
+<script src="$GODOT_URL"></script>
+<script>
+{
+// Big files can be stored gzipped and in parts (the host caps one file at
+// 32 MiB). PACKED maps a name the engine asks for to its stored parts; the
+// build script fills it in. Gzip is detected from the bytes, so this also
+// works when the server has already undone the compression.
+const PACKED = {} /*PACKED*/;
+const realFetch = window.fetch.bind(window);
+
+function concatParts(urls) {
+  let i = 0;
+  let reader = null;
+  return new ReadableStream({
+    async pull(ctl) {
+      for (;;) {
+        if (!reader) {
+          if (i >= urls.length) { ctl.close(); return; }
+          const res = await realFetch(urls[i++]);
+          if (!res.ok) { throw new Error('Could not download ' + res.url + ' (' + res.status + ')'); }
+          reader = res.body.getReader();
+        }
+        const r = await reader.read();
+        if (r.done) { reader = null; continue; }
+        ctl.enqueue(r.value);
+        return;
+      }
+    },
+  });
+}
+
+async function openPacked(urls) {
+  const reader = concatParts(urls).getReader();
+  const head = await reader.read();
+  let body = new ReadableStream({
+    start(ctl) { if (head.done) { ctl.close(); } else { ctl.enqueue(head.value); } },
+    async pull(ctl) { const r = await reader.read(); if (r.done) { ctl.close(); } else { ctl.enqueue(r.value); } },
+    cancel(reason) { return reader.cancel(reason); },
+  });
+  const v = head.value;
+  if (v && v.length > 1 && v[0] === 0x1f && v[1] === 0x8b) {
+    body = body.pipeThrough(new DecompressionStream('gzip'));
+  }
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'application/wasm' } });
+}
+
+window.fetch = function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  const name = url.split('?')[0].split('/').pop();
+  if (Object.prototype.hasOwnProperty.call(PACKED, name)) { return openPacked(PACKED[name]); }
+  return realFetch(input, init);
+};
+
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+const status = document.getElementById('status');
+const fill = document.getElementById('fill');
+const msg = document.getElementById('msg');
+const errBox = document.getElementById('err');
+
+function fail(err) {
+  console.error(err);
+  const text = err instanceof Error ? err.message : (typeof err === 'string' ? err : 'Something went wrong while starting.');
+  errBox.textContent = text;
+  errBox.style.display = 'block';
+  msg.textContent = 'Could not start';
+}
+
+const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+if (missing.length !== 0) {
+  fail('This browser is missing features the game needs: ' + missing.join(', ') + '. A recent Chrome, Edge or Firefox on a computer should work.');
+} else {
+  engine.startGame({
+    onProgress(current, total) {
+      if (current > 0 && total > 0) {
+        const pct = Math.min(100, Math.floor((current / total) * 100));
+        fill.style.width = pct + '%';
+        msg.textContent = pct < 100 ? 'Loading ' + pct + '%' : 'Starting the engine';
+      }
+    },
+  }).then(() => {
+    status.classList.add('gone');
+    setTimeout(() => status.remove(), 600);
+  }, fail);
+}
+}
+</script>
+</body>
+</html>

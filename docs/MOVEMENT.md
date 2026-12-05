@@ -1,0 +1,122 @@
+# Movement prototype
+
+A first-person movement playground for the wizard roguelite: a sky island with a nine-ring time trial that uses every move. Everything here exists to answer one question: does moving feel good?
+
+## Run it
+
+1. Install [Godot 4.7.2](https://godotengine.org/download) (the standard build; the .NET build is not needed).
+2. Open `game/project.godot` in the editor and press **F5**. Or from a terminal: `godot --path game`.
+   On a fresh clone, run `godot --headless --path game --import` once before using the terminal. Godot keeps its class and import cache in `game/.godot/`, which is not in git, and opening the editor builds it for you.
+3. Click the window to capture the mouse.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| WASD or arrows, mouse | Move, look |
+| Space | Jump. Press again in the air to double jump |
+| Shift | Sprint (hold, toggle or always on: Esc menu) |
+| Ctrl or C | Crouch. Slide when you are moving fast |
+| E, right mouse or mouse button 4 | Blink (2 charges) |
+| Jump at a rune-marked blue wall, hold W | Wall run. Jump again to wall jump |
+| Jump at a ledge, hold W | Mantle. Low ledges are vaulted just by running into them |
+| R | Restart the run |
+| Esc | Pause menu and player settings |
+| F1 or Tab | Live movement tuning panel |
+| H | Show or hide the help panel |
+| F3 | Debug readout |
+| F4 | Slow motion: 1x, 0.5x, 0.25x |
+| Gamepad | Left stick move, right stick look, A jump, B crouch, RB blink, L3 sprint, Y restart, Start pause |
+
+In the web build the slide is on C only, because Ctrl+W closes the browser tab and a page cannot stop it.
+
+## The moves
+
+Numbers are the defaults in `game/player/movement_default.tres`.
+
+| Move | How it works | Main knobs |
+| --- | --- | --- |
+| Run and sprint | Running is 8.5 m/s, sprinting 12 m/s while your input is within 50° of forward. Speed above your target bleeds off slowly (7 m/s²) instead of snapping back, so speed from a slide, blink or fall carries into the next move. | `run_speed`, `sprint_speed`, `overspeed_decel` |
+| Jump | 1.4 m high. Falling uses 1.3x gravity for a snappier arc. You can still jump 0.12 s after leaving a ledge (coyote time), and a jump pressed up to 0.13 s before landing fires on landing (jump buffer). | `jump_height`, `fall_gravity_multiplier`, `coyote_time`, `jump_buffer_time` |
+| Double jump | 1.2 m. It redirects your momentum toward your input (85%), so it doubles as an air dodge. | `double_jump_height`, `double_jump_redirect`, `air_jumps` |
+| Air control | You can steer and build up to 10 m/s in the air, but never push past the speed you already had, so momentum stays meaningful. | `air_speed`, `air_accel` |
+| Slide | Crouch above 6.5 m/s. You get a 3.5 m/s boost (once per 0.9 s, capped at 15.5 m/s). Slopes pull you at 1.6x gravity, so downhill slides build real speed. Jumping out keeps it. | `slide_boost`, `slide_friction`, `slide_slope_gravity` |
+| Wall run | Jump at a wall marked with glowing runes and hold forward. You run at 13 m/s for up to 1.7 s on a flat-then-sagging arc. A wall jump pushes 7 m/s off the wall and 8 m/s up, bent halfway toward where you look. You cannot re-run the wall you just left until you touch the ground or another wall. | `wallrun_speed`, `wallrun_duration`, `walljump_push`, `walljump_look_influence` |
+| Blink | A 9 m dash over 0.12 s. Two charges, 1.8 s to refill each. You leave it at 15 m/s or your previous speed, whichever is faster. Look up to 40° to blink onto ledges; it stops at walls. | `blink_distance`, `blink_charges`, `blink_recharge_time`, `blink_exit_speed` |
+| Mantle and vault | Jump at a ledge up to 2.4 m above your feet while holding forward to climb it. Ledges up to 1.25 m are vaulted just by running into them, and curbs up to 0.45 m are stepped over without breaking stride. You keep 80% of your speed. | `mantle_max_height`, `vault_max_height`, `step_height` |
+
+## The feel layer
+
+The player script only moves the body. Everything you see and hear listens to its signals:
+
+- **Camera** (`player/camera_rig.gd`): follows the interpolated body every rendered frame and applies mouse look per frame, so it is smooth at any refresh rate with no added input lag. Adds a speed FOV boost (up to +14° at 20 m/s), a blink FOV kick, wall-run tilt, strafe tilt, head bob, a landing dip and trauma-based shake.
+- **Staff** (`player/viewmodel.gd`): sways behind your look, bobs with your steps and poses for each state. The motes orbiting the crystal are your blink charges.
+- **Screen** (`ui/screen_fx.gd`, `fx/screen_fx.gdshader`): speed lines and vignette that grow with speed, and a radial blur with chromatic split during a blink.
+- **Sound** (`audio/movement_audio.gd`): all synthesized at startup. Footsteps, jumps, landings, blink, mantle, wind that rises with speed, slide and wall-run loops, and ring chimes that climb a pentatonic scale through a clean run.
+- **HUD** (`ui/hud.gd`): run timer and splits against your best, a waypoint to the next ring, a speed meter with run and sprint marks, blink charge arcs around the crosshair and a double-jump chevron.
+
+## Tuning
+
+- **In game:** press F1 or Tab. Every value in `MovementSettings` gets a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them.
+- **In the editor:** open `game/player/movement_default.tres` in the inspector. Every field has a tooltip.
+- **Player settings** (Esc): mouse sensitivity in degrees per mouse count (0.07 matches Source games at 3.2), FOV, gamepad look speed, head bob, screen shake, invert Y, speed lines and sprint mode. Saved to `user://settings.cfg`.
+
+After a tuning change, run the course test below to check the time trial is still finishable.
+
+## The time trial
+
+Nine rings, in order: START, SLIDE, WALL RUN, CANYON, MANTLE, PILLARS, BLINK, TOWER, FINISH. The HUD shows splits against your best run, which is saved to `user://records.cfg`. Fall off the island and you respawn at the last ring you passed. The portal past the finish takes you back to the start; R restarts at any time.
+
+The demo bot finishes in **24.08 s**.
+
+## Tests
+
+From the repository root (after the one-time `--import` above, on a fresh clone):
+
+```sh
+# 23 movement tests in tiny generated arenas, driven by scripted input
+godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
+godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall
+
+# The demo bot runs the whole course; exits 1 if it falls or gets stuck
+godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn
+```
+
+The unit tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, step-up, slide, downhill slide, slide jump, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
+
+The bot (`tools/demo_bot.gd`) plays through the same `InputFrame` path as the keyboard. Its route is plain GDScript: steer at a point, `await until(condition)`, press a button.
+
+## Recording a video
+
+```sh
+godot --path game --resolution 1280x720 --fixed-fps 60 --write-movie demo.avi res://tests/course_run.tscn -- --record
+ffmpeg -i demo.avi -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac demo.mp4
+```
+
+## The level
+
+`game/level/playground.tscn` is generated from greybox boxes by `game/tools/build_level.gd`; edit the script, then regenerate:
+
+```sh
+godot --headless --path game --script res://tools/build_level.gd
+```
+
+`game/tools/shots.gd` renders screenshots of preset views (`-- --out=DIR --only=overview,canyon`).
+
+## Web build
+
+`python3 game/tools/build_web.py --godot /path/to/godot` exports the `Web` preset (it needs the Godot 4.7.2 export templates) into `build/web` and gzips the 40 MB engine to about 10 MB. The custom shell in `game/web/shell.html` draws the loading screen and unpacks the engine in the browser. Losing the mouse (Esc in a browser) pauses the game.
+
+## Code map
+
+| Path | What it is |
+| --- | --- |
+| `core/input_frame.gd` | One physics tick of input. Devices, tests and the bot all produce these. |
+| `core/game_settings.gd` | Player preferences (autoload). |
+| `player/player.gd` | The movement state machine: GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE. `simulate(frame, delta)` advances one tick. |
+| `player/movement_settings.gd` | Every movement number, with ranges and tooltips. |
+| `player/camera_rig.gd`, `player/viewmodel.gd` | Camera feel and the staff. |
+| `level/time_trial.gd` | Rings, splits, checkpoints, records. |
+| `ui/`, `fx/`, `audio/` | HUD, menus, tuning panel, shaders, synthesized sound. |
+| `tools/` | Level builder, screenshots, demo bot, web build, input map setup. |
+| `tests/` | Unit tests and the course run. |
