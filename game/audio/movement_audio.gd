@@ -6,14 +6,16 @@ extends Node
 ## and wall-run layers whose volume follows your speed and state.
 
 const RATE := 22050
-## Volumes (linear) of the wind and slide loops at full level: the wind at
-## 29 m/s and up, the slide at 14 m/s and up. These continuous layers sit
-## under the one-shot sounds. Measured with ITU-R BS.1770 loudness (gain and
-## pitch applied, 100 ms blocks): a full-strength footstep is -28 LUFS, the
-## wind at full -38, the slide at full -36. The first mix had the slide at
-## -10.6 and the wind at -14.6, louder than any one-shot sound.
+## Volumes (linear) of the wind, slide and wall-run loops at full level: the
+## wind at 29 m/s and up, the slide at 14 m/s and up, the wall run at any
+## speed. These continuous layers sit under the one-shot sounds. Measured
+## with ITU-R BS.1770 loudness (gain and pitch applied, 100 ms blocks): a
+## full-strength footstep is -28 LUFS, the wind at full -38, the slide at
+## full and a wall run at 13 m/s -36. The first mix had them at -14.6,
+## -10.6 and -13.1, louder than any one-shot sound.
 const WIND_GAIN := 0.037
 const SLIDE_GAIN := 0.0215
+const WALL_GAIN := 0.02
 ## Pentatonic steps for the ring chimes, so a clean run plays a rising tune.
 const RING_STEPS: Array[int] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
 
@@ -72,7 +74,7 @@ func _process(delta: float) -> void:
 	_wall_level = lerpf(_wall_level, wall_target, 1.0 - exp(-14.0 * delta))
 	_set_loop(_wind, _wind_level * WIND_GAIN, 0.75 + _wind_level * 0.7)
 	_set_loop(_slide, _slide_level * SLIDE_GAIN, 0.8 + clampf(speed / 30.0, 0.0, 0.6))
-	_set_loop(_wall, _wall_level * 0.28, 0.9 + clampf(speed / 40.0, 0.0, 0.4))
+	_set_loop(_wall, _wall_level * WALL_GAIN, 0.9 + clampf(speed / 40.0, 0.0, 0.4))
 
 
 func _on_jumped(kind: StringName) -> void:

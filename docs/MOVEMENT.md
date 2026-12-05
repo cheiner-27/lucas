@@ -54,7 +54,7 @@ The player script only moves the body. Everything you see and hear listens to it
 - **Camera** (`player/camera_rig.gd`): follows the interpolated body every rendered frame and applies mouse look per frame, so it is smooth at any refresh rate with no added input lag. Adds a speed FOV boost (up to +14° at 20 m/s), a blink FOV kick, a smaller kick on wall jumps (none on double jumps), wall-run tilt, strafe tilt, head bob, a landing dip and trauma-based shake.
 - **Staff** (`player/viewmodel.gd`): sways behind your look, bobs with your steps and poses for each state. The motes orbiting the crystal are your blink charges.
 - **Screen** (`ui/screen_fx.gd`, `fx/screen_fx.gdshader`): speed lines and vignette that grow with speed, and a radial blur with chromatic split during a blink.
-- **Sound** (`audio/movement_audio.gd`): all synthesized at startup. Footsteps, jumps, landings, blink, mantle, wind that rises with speed, slide and wall-run loops, and ring chimes that climb a pentatonic scale through a clean run. The wind and slide loops sit under the footsteps: at full, -38 and -36 LUFS against -28 for a full-strength footstep (ITU-R BS.1770 loudness).
+- **Sound** (`audio/movement_audio.gd`): all synthesized at startup. Footsteps, jumps, landings, blink, mantle, wind that rises with speed, slide and wall-run loops, and ring chimes that climb a pentatonic scale through a clean run. The wind, slide and wall-run loops sit under the footsteps: at full, -38, -36 and -36 LUFS against -28 for a full-strength footstep (ITU-R BS.1770 loudness).
 - **HUD** (`ui/hud.gd`): run timer and splits against your best, a waypoint to the next ring, a speed meter with run and sprint marks, blink charge arcs around the crosshair and a double-jump chevron.
 
 ## Tuning
