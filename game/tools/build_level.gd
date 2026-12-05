@@ -1,28 +1,32 @@
 extends SceneTree
-## Generates res://level/playground.tscn: floating islands with a movement
-## time trial that uses every move in order.
+## Generates res://level/playground.tscn: a surf map in the sky. A hub plaza
+## with practice pieces, then four stages joined by warp gates, timed as one
+## run with the rings as splits.
 ##
 ##   godot --headless --path game --script res://tools/build_level.gd
 ##
-## The level is plain CSG boxes, so it is easy to edit in the editor after
-## generating. Re-running this script overwrites those edits.
+## Flat pieces are CSG boxes; surf ramps and angled walls are convex prisms
+## (a StaticBody3D with a convex hull and a mesh). Re-running this script
+## overwrites edits made in the editor.
 ##
-## Course (rings in order):
-##   0 START      spawn island, sprint north
-##   1 SLIDE      slide under the gate, then down the ramp for speed
-##   2 WALL RUN   run the blue wall across the pit
-##   3 CANYON     chain wall runs left and right through the canyon
-##   4 MANTLE     climb three ledges to the mesa
-##   5 PILLARS    double jump between pillars
-##   6 BLINK      the gap is too wide without a blink
-##   7 TOWER      climb the tower
-##   8 FINISH     slide down the big ramp and fly through the last ring
-## A portal past the finish takes you back to the start.
+## Course (rings in order; a gate marked "warp" sends you to the next stage):
+##   0 START     the hub's north edge: drop off it onto the long ramp
+##   1 STAGE 2   warp at the end of the long ramp (stage 1)
+##   2 STAGE 3   warp at the end of the zigzag: four ramps, each turning
+##   3 CANYON    wall run a straight canyon to the first platform
+##   4 LEAN      walls leaning out, on a bend
+##   5 STAGE 4   a funnel of overhanging walls; warp from the last platform
+##   6 FINISH    slide the big drop, hit the kicker, fly the gap
+## A portal on the finish island takes you back to the hub.
+##
+## Surf ramps are 60° (too steep to stand on, 50° is the limit): land on a
+## face, hold the strafe key toward the ramp and steer with the mouse.
 
 const OUT_SCENE := "res://level/playground.tscn"
 const MAT_DIR := "res://level/materials/"
-const KILL_HEIGHT := -24.0
-const VOID_BOTTOM := -30.0
+const KILL_HEIGHT := -40.0
+const HUB_Y := 100.0
+const SURF_ANGLE := 60.0
 
 var _root: Node3D
 var _geometry: Node3D
@@ -45,13 +49,12 @@ func _init() -> void:
 	_signs = _group("Signs")
 	_course = _group("Course")
 
-	_build_spawn_island()
-	_build_north_leg()
-	_build_canyon()
-	_build_south_leg()
-	_build_east_leg()
+	_build_hub()
+	_build_long_ramp()
+	_build_zigzag()
+	_build_walls()
+	_build_drop()
 	_build_scenery()
-	_build_course()
 
 	var packed := PackedScene.new()
 	var err := packed.pack(_root)
@@ -65,129 +68,185 @@ func _init() -> void:
 	quit(0 if err == OK else 1)
 
 
-# --- Sections -----------------------------------------------------------------
+# --- Hub ------------------------------------------------------------------------
 
-func _build_spawn_island() -> void:
-	_island("SpawnIsland", -20.0, 20.0, -20.0, 50.0, 0.0)
-	_marker("Spawn", Vector3(0.0, 0.05, 14.0), Vector3.FORWARD, _root)
+## The spawn plaza: practice pieces, and the drop-in to stage 1 off its north edge.
+func _build_hub() -> void:
+	var y := HUB_Y
+	_island("Hub", -40.0, 40.0, 0.0, 70.0, y)
+	_marker("Spawn", Vector3(0.0, y + 0.05, 58.0), Vector3.FORWARD, _root)
+	_sign("SURF PLAYGROUND\nfly through the rings in order", Vector3(0.0, y + 4.2, 46.0), 52)
+	_sign("STAGE 1  LONG RAMP\nrun off the edge and land on a ramp face.\nHold A or D toward the ramp, steer with the mouse", Vector3(0.0, y + 4.0, 12.0), 40)
 
-	# The slide gate: a slot 1.3 m tall that you can only slide or crawl through.
-	_slab("GateFenceWest", -20.0, -7.0, 0.0, 6.5, -17.5, -16.5, "stone")
-	_slab("GateFenceEast", 7.0, 20.0, 0.0, 6.5, -17.5, -16.5, "stone")
-	_slab("GatePillarWest", -7.0, -4.0, 0.0, 7.0, -18.0, -16.0, "trim")
-	_slab("GatePillarEast", 4.0, 7.0, 0.0, 7.0, -18.0, -16.0, "trim")
-	_slab("GateLintel", -4.0, 4.0, 1.3, 6.5, -17.5, -16.5, "slide")
+	# A low surf ramp to learn on: jump at a face, hold the strafe key into it.
+	_wedge("PracticeRamp", Vector3(-27.0, y + 5.5, 64.0), Vector3(-27.0, y + 3.5, 14.0), 8.0)
+	_sign("PRACTICE RAMP\njump at a face, hold A or D into it", Vector3(-27.0, y + 9.2, 40.0), 36)
 
-	# Practice corner on the east side, away from the course.
-	_slab("PracticeVault", 9.0, 14.0, 0.0, 1.0, 30.0, 31.2, "ledge")
-	_slab("PracticeVault2", 9.0, 14.0, 0.0, 1.0, 36.0, 37.2, "ledge")
-	_slab("PracticeMantle", 8.0, 14.0, 0.0, 2.2, 18.0, 21.0, "ledge")
-	_slab("PracticeMantleHigh", 8.0, 14.0, 0.0, 3.6, 8.0, 11.0, "ledge")
-	_slab("PracticeWall", 19.0, 20.0, 0.0, 7.0, -12.0, 46.0, "wallrun")
-	_slab("PracticeCurb1", -14.0, -6.0, 0.0, 0.3, 22.0, 26.0, "stone")
-	_slab("PracticeCurb2", -14.0, -6.0, 0.0, 0.6, 26.0, 30.0, "stone")
-	_slab("PracticeCurb3", -14.0, -6.0, 0.0, 0.9, 30.0, 34.0, "stone")
-	_ramp("PracticeSlope", Vector3(-12.0, 3.0, 44.0), Vector3(-12.0, 0.0, 36.0), 6.0, "slide")
-	_slab("PracticeSlopeTop", -15.0, -9.0, 0.0, 3.0, 44.0, 48.0, "stone")
+	# Angled walls to wall run, one leaning out and one leaning over you.
+	_wall("PracticeWall1", Vector2(20.0, 64.0), Vector2(36.0, 40.0), y, y + 8.0, 1.0, 0.0)
+	_wall("PracticeWall2", Vector2(36.0, 34.0), Vector2(22.0, 12.0), y, y + 8.0, 1.0, 14.0)
+	_wall("PracticeWall3", Vector2(10.0, 30.0), Vector2(14.0, 8.0), y, y + 7.0, 1.0, -12.0)
+	_sign("ANGLED WALLS\njump at a wall, hold W", Vector3(26.0, y + 9.5, 40.0), 36)
 
-	_sign("TIME TRIAL\nfly through the rings in order", Vector3(-7.5, 4.2, -1.0), 44)
-	_sign("SLIDE\nsprint, then crouch (C)", Vector3(0.0, 3.7, -16.4), 44, Vector3.BACK, false)
-	_sign("PRACTICE\nvault   mantle   wall run", Vector3(12.0, 4.6, 26.0), 36)
+	# A kicker: run or slide up it and it throws you, more if you jump at the lip.
+	_ramp("PracticeKicker", Vector3(14.0, y, 58.0), Vector3(14.0, y + 2.6, 52.0), 5.0, "slide")
+	_sign("KICKER\nrun off the top", Vector3(14.0, y + 5.0, 54.0), 32)
+
+	_ring("START", Vector3(0.0, y + 1.8, 4.0), Vector3.FORWARD, 3.5, Vector3(0.0, y + 0.05, 12.0), Vector3.FORWARD)
 
 
-func _build_north_leg() -> void:
-	# Slide ramp from the gate down to the run-up island.
-	_ramp("SlideRamp", Vector3(0.0, 0.0, -20.0), Vector3(0.0, -7.0, -40.0), 10.0, "slide")
-	_ramp("SlideRailWest", Vector3(-5.15, 0.6, -20.0), Vector3(-5.15, -6.4, -40.0), 0.3, "trim", 1.2)
-	_ramp("SlideRailEast", Vector3(5.15, 0.6, -20.0), Vector3(5.15, -6.4, -40.0), 0.3, "trim", 1.2)
-	_island("RunUp", -8.0, 8.0, -52.0, -40.0, -7.0)
+# --- Stage 1: one long ramp ----------------------------------------------------------
 
-	# The wall-run pit: 18 m of nothing with a runnable wall on the right.
-	_slab("PitWall", 4.5, 5.5, VOID_BOTTOM, 1.0, -73.0, -49.0, "wallrun")
-	_slab("PitWallCap", 4.3, 5.7, 1.0, 1.4, -73.2, -48.8, "trim")
-	_sign("WALL RUN\njump at the blue wall and hold forward", Vector3(-6.5, -2.6, -47.0), 40)
-
-	_island("Corner", -16.0, 8.0, -90.0, -70.0, -7.0)
-	_sign("CHAIN WALL RUNS\njump from wall to wall", Vector3(-8.0, -3.2, -86.0), 40)
+func _build_long_ramp() -> void:
+	# It starts just past the hub edge (z = 0, y = 100): walk off onto either face.
+	_wedge("LongRamp", Vector3(0.0, 98.0, -2.0), Vector3(0.0, 50.0, -240.0), 11.0)
+	# The gate sits just past the end, wide enough for any line down a face.
+	_ring("STAGE 2", Vector3(0.0, 39.0, -246.0), Vector3.FORWARD, 11.0,
+		Vector3(300.0, 110.05, 12.0), Vector3.FORWARD, true)
 
 
-func _build_canyon() -> void:
-	# Two blue walls 6 m apart over the void. Hop between them.
-	_slab("CanyonNorth", -72.0, -16.0, VOID_BOTTOM, 2.0, -84.0, -83.0, "wallrun")
-	_slab("CanyonSouth", -72.0, -16.0, VOID_BOTTOM, 2.0, -77.0, -76.0, "wallrun")
-	_slab("CanyonNorthCap", -72.2, -15.8, 2.0, 2.4, -84.2, -82.8, "trim")
-	_slab("CanyonSouthCap", -72.2, -15.8, 2.0, 2.4, -77.2, -75.8, "trim")
+# --- Stage 2: zigzag ---------------------------------------------------------------
+
+## Four ramps, each lower than the last and turned a little: fly off the end
+## of one and land on the next.
+func _build_zigzag() -> void:
+	_island("ZigzagStart", 285.0, 315.0, -16.0, 20.0, 110.0)
+	_sign("STAGE 2  ZIGZAG\ndrop from ramp to ramp; each one turns", Vector3(300.0, 114.0, 2.0), 40)
+	var p := Vector3(300.0, 102.0, -24.0)
+	var heading := 0.0
+	var dir := Vector3.FORWARD
+	var end := p
+	for i in 4:
+		heading += [0.0, 14.0, -14.0, 10.0][i]
+		dir = Vector3(-sin(deg_to_rad(heading)), 0.0, -cos(deg_to_rad(heading)))
+		end = p + dir * 80.0 + Vector3.DOWN * 16.0
+		_wedge("Zigzag%d" % (i + 1), p, end, 10.0)
+		p = end + dir * 10.0 + Vector3.DOWN * 10.0
+	_ring("STAGE 3", end + dir * 6.0 + Vector3.DOWN * 10.0, dir, 11.0,
+		Vector3(-300.0, 60.05, 10.0), Vector3.FORWARD, true)
 
 
-func _build_south_leg() -> void:
-	# Lower than the canyon entrance so a slightly sinking chain still lands.
-	_island("Ledges", -96.0, -72.0, -92.0, -64.0, -10.0)
-	_sign("MANTLE\njump at a ledge and hold forward", Vector3(-84.0, -6.4, -72.0), 40)
-	_slab("Ledge1", -92.0, -76.0, VOID_BOTTOM, -7.5, -64.0, -56.0, "ledge")
-	_slab("Ledge2", -92.0, -76.0, VOID_BOTTOM, -5.0, -56.0, -48.0, "ledge")
-	_slab("Mesa", -92.0, -76.0, VOID_BOTTOM, -2.5, -48.0, -36.0, "ledge")
-	_sign("DOUBLE JUMP\njump again in the air", Vector3(-84.0, 1.4, -38.5), 40)
+# --- Stage 3: wall-run canyons ------------------------------------------------------
 
-	_slab("Pillar1", -86.0, -82.0, VOID_BOTTOM, -2.5, -28.0, -24.0, "pillar")
-	_slab("Pillar2", -86.0, -82.0, VOID_BOTTOM, -2.5, -14.0, -10.0, "pillar")
-	_slab("Pillar3", -86.0, -82.0, VOID_BOTTOM, -2.5, 0.0, 4.0, "pillar")
-	_sign("BLINK\nE or right mouse. Two charges", Vector3(-84.0, 1.6, 5.5), 40)
+## Three canyons over the void, each ending on a platform: straight, then
+## leaning out on a bend, then a funnel of walls leaning over you.
+func _build_walls() -> void:
+	_island("WallsStart", -315.0, -285.0, -12.0, 20.0, 60.0)
+	_sign("STAGE 3  WALLS\nwall run, then jump to the wall across", Vector3(-300.0, 64.0, 4.0), 40)
+	# Straight, faces 6 m apart like the old canyon.
+	_wall("Canyon1West", Vector2(-303.5, -14.0), Vector2(-303.5, -74.0), 30.0, 66.0, 1.0, 0.0)
+	_wall("Canyon1East", Vector2(-296.5, -14.0), Vector2(-296.5, -74.0), 30.0, 66.0, 1.0, 0.0)
+	_island("WallsPlatform1", -312.0, -288.0, -96.0, -78.0, 54.0)
+	_ring("CANYON", Vector3(-300.0, 56.2, -80.0), Vector3.FORWARD, 5.0, Vector3(-300.0, 54.05, -92.0), _heading(30.0))
+
+	# Bending 30° left, both walls leaning 12° out (wider at the top).
+	var a := Vector2(-300.0, -97.0)
+	_canyon("Canyon2", a, 30.0, 52.0, 6.5, 46.0, 62.0, 12.0)
+	var b := a + _heading2(30.0) * 52.0
+	var c2 := Vector3(b.x, 48.0, b.y) + _heading(30.0) * 12.0
+	_island("WallsPlatform2", c2.x - 12.0, c2.x + 12.0, c2.z - 9.0, c2.z + 9.0, 48.0)
+	_ring("LEAN", Vector3(b.x, 50.2, b.y) + _heading(30.0) * 3.0, _heading(30.0), 5.0,
+		c2 + Vector3(0.0, 0.05, 0.0), _heading(-20.0))
+
+	# Bending back 20° right, the walls leaning 10° over you and closing in.
+	var d := Vector2(c2.x, c2.z) + _heading2(-20.0) * 9.5
+	_funnel("Canyon3", d, -20.0, 56.0, 11.0, 42.0, 56.0)
+	var e := d + _heading2(-20.0) * 56.0
+	var c3 := Vector3(e.x, 42.0, e.y) + _heading(-20.0) * 12.0
+	_island("WallsPlatform3", c3.x - 12.0, c3.x + 12.0, c3.z - 9.0, c3.z + 9.0, 42.0)
+	_ring("STAGE 4", c3 + Vector3(0.0, 1.9, 0.0) + _heading(-20.0) * 4.0, _heading(-20.0), 3.0,
+		Vector3(0.0, 130.05, -404.0), Vector3.FORWARD, true)
 
 
-func _build_east_leg() -> void:
-	_island("Tower", -98.0, -60.0, 22.0, 50.0, -4.0)
-	_sign("CLIMB\nthen slide down the ramp", Vector3(-90.0, -0.6, 27.0), 40)
-	_slab("Tower1", -90.0, -78.0, -4.0, -1.5, 30.0, 42.0, "ledge")
-	_slab("Tower2", -78.0, -70.0, -4.0, 1.0, 30.0, 42.0, "ledge")
-	_slab("Tower3", -70.0, -60.0, VOID_BOTTOM, 3.5, 30.0, 42.0, "ledge")
+## Two parallel walls `width` apart along a line from `a`, heading `heading`
+## degrees (left of north), leaning `lean` degrees outward.
+func _canyon(id: String, a: Vector2, heading: float, length: float, width: float, y0: float, y1: float, lean: float) -> void:
+	var dir := _heading2(heading)
+	var side := Vector2(-dir.y, dir.x) # to the right of the direction of travel
+	var half := width * 0.5 + 0.5
+	var pivot := y1 - 6.0 # the faces are `width` apart at running height
+	_wall(id + "Left", a - side * half, a - side * half + dir * length, y0, y1, 1.0, -lean, pivot)
+	_wall(id + "Right", a + side * half, a + side * half + dir * length, y0, y1, 1.0, lean, pivot)
 
-	_ramp("FinalRamp", Vector3(-60.0, 3.5, 36.0), Vector3(-40.0, -5.5, 36.0), 8.0, "slide")
-	_ramp("FinalRailNorth", Vector3(-60.0, 4.1, 31.85), Vector3(-40.0, -4.9, 31.85), 0.3, "trim", 1.2)
-	_ramp("FinalRailSouth", Vector3(-60.0, 4.1, 40.15), Vector3(-40.0, -4.9, 40.15), 0.3, "trim", 1.2)
-	_island("Finish", -35.0, -22.0, 28.0, 44.0, -8.0)
-	_marker("Portal", Vector3(-25.5, -8.0, 36.0), Vector3.RIGHT, _root)
-	_sign("PORTAL\nback to the start", Vector3(-25.5, -3.2, 36.0), 36)
 
+## Two walls closing from `wide` to `narrow` apart, leaning 10° in over you.
+func _funnel(id: String, a: Vector2, heading: float, length: float, wide: float, y0: float, y1: float) -> void:
+	var dir := _heading2(heading)
+	var side := Vector2(-dir.y, dir.x)
+	var narrow := 6.0
+	var pivot := y1 - 6.0
+	_wall(id + "Left", a - side * (wide * 0.5 + 0.5), a - side * (narrow * 0.5 + 0.5) + dir * length, y0, y1 + 4.0, 1.0, 10.0, pivot)
+	_wall(id + "Right", a + side * (wide * 0.5 + 0.5), a + side * (narrow * 0.5 + 0.5) + dir * length, y0, y1 + 4.0, 1.0, -10.0, pivot)
+
+
+# --- Stage 4: the drop ---------------------------------------------------------------
+
+## A 40° slide (just shallow enough to stand on) into a kicker over a gap.
+func _build_drop() -> void:
+	var top := 130.0
+	_island("DropStart", -16.0, 16.0, -420.0, -392.0, top)
+	_sign("STAGE 4  THE DROP\nslide down (hold C), jump at the kicker", Vector3(0.0, top + 4.0, -408.0), 40)
+	var run := 80.0
+	var low := top - run * sin(deg_to_rad(40.0))
+	var foot := -420.0 - run * cos(deg_to_rad(40.0))
+	_ramp("DropRamp", Vector3(0.0, top, -420.0), Vector3(0.0, low, foot), 12.0, "slide")
+	_ramp("DropRailWest", Vector3(-6.15, top + 0.6, -420.0), Vector3(-6.15, low + 0.6, foot), 0.3, "trim", 1.2)
+	_ramp("DropRailEast", Vector3(6.15, top + 0.6, -420.0), Vector3(6.15, low + 0.6, foot), 0.3, "trim", 1.2)
+	_island("DropRunout", -8.0, 8.0, foot - 18.0, foot, low)
+	var lip := foot - 18.0 - 10.0 * cos(deg_to_rad(22.0))
+	var lip_y := low + 10.0 * sin(deg_to_rad(22.0))
+	_ramp("DropKicker", Vector3(0.0, low, foot - 18.0), Vector3(0.0, lip_y, lip), 8.0, "slide")
+	var land := lip - 22.0
+	var finish_y := low - 12.0
+	_island("Finish", -22.0, 22.0, land - 50.0, land, finish_y)
+	_ring("FINISH", Vector3(0.0, lip_y + 3.0, lip - 11.0), Vector3.FORWARD, 5.5,
+		Vector3(0.0, finish_y + 0.05, land - 14.0), Vector3.FORWARD)
+	_marker("Portal", Vector3(0.0, finish_y, land - 42.0), Vector3.FORWARD, _root)
+	_sign("PORTAL\nback to the hub", Vector3(0.0, finish_y + 5.2, land - 42.0), 36)
+
+
+# --- Scenery ---------------------------------------------------------------------
 
 func _build_scenery() -> void:
 	# A distant wizard tower to steer by, and some floating rocks.
-	var far := _decor_node("Landmark", Vector3(95.0, -26.0, -120.0))
-	_decor_mesh(far, _cylinder(13.0, 16.0, 14.0, 8), Vector3(0.0, 0.0, 0.0), "rock")
-	_decor_mesh(far, _cylinder(7.0, 7.5, 70.0, 12), Vector3(0.0, 42.0, 0.0), "far_stone")
-	_decor_mesh(far, _cylinder(0.0, 11.0, 24.0, 12), Vector3(0.0, 89.0, 0.0), "far_roof")
-	_decor_mesh(far, _cylinder(9.0, 9.0, 2.0, 12), Vector3(0.0, 76.0, 0.0), "far_trim")
+	var far := _decor_node("Landmark", Vector3(160.0, 20.0, -380.0))
+	_decor_mesh(far, _cylinder(16.0, 20.0, 18.0, 8), Vector3(0.0, 0.0, 0.0), "rock")
+	_decor_mesh(far, _cylinder(9.0, 9.5, 90.0, 12), Vector3(0.0, 54.0, 0.0), "far_stone")
+	_decor_mesh(far, _cylinder(0.0, 14.0, 30.0, 12), Vector3(0.0, 114.0, 0.0), "far_roof")
+	_decor_mesh(far, _cylinder(11.5, 11.5, 2.5, 12), Vector3(0.0, 98.0, 0.0), "far_trim")
 	var glow := _glow_material(Color(1.0, 0.75, 0.35), 3.0)
 	for i in 6:
 		var a := TAU * float(i) / 6.0
 		var w := MeshInstance3D.new()
 		var wm := BoxMesh.new()
-		wm.size = Vector3(1.2, 3.0, 0.6)
+		wm.size = Vector3(1.5, 3.8, 0.8)
 		w.mesh = wm
 		w.material_override = glow
-		w.position = Vector3(cos(a) * 7.3, 60.0 + float(i % 2) * 8.0, sin(a) * 7.3)
+		w.position = Vector3(cos(a) * 9.3, 78.0 + float(i % 2) * 10.0, sin(a) * 9.3)
 		w.rotation.y = -a + PI * 0.5
 		_own(far, w, "Window%d" % i)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1337
 	var spots: Array[Vector3] = [
-		Vector3(-170, -12, -150), Vector3(-200, 8, 40), Vector3(40, -18, -230), Vector3(160, -4, 60),
-		Vector3(-60, -22, 140), Vector3(80, 14, 170), Vector3(-140, 20, -260), Vector3(220, -30, -60),
+		Vector3(-140, 70, 80), Vector3(120, 90, 120), Vector3(170, 40, -130), Vector3(-160, 30, -240),
+		Vector3(-420, 50, -60), Vector3(420, 60, -150), Vector3(-80, 20, -520), Vector3(150, 100, -560),
+		Vector3(-260, 90, 140), Vector3(260, 30, 120),
 	]
 	for i in spots.size():
 		var rock := _decor_node("Rock%d" % i, spots[i])
-		var size := rng.randf_range(10.0, 26.0)
+		var size := rng.randf_range(14.0, 34.0)
 		_decor_mesh(rock, _box_mesh(Vector3(size, size * 0.35, size * 0.8)), Vector3.ZERO, "ground_far")
 		_decor_mesh(rock, _box_mesh(Vector3(size * 0.6, size * 0.4, size * 0.5)), Vector3(0.0, -size * 0.35, 0.0), "rock")
 		_decor_mesh(rock, _box_mesh(Vector3(size * 0.3, size * 0.4, size * 0.25)), Vector3(0.0, -size * 0.7, 0.0), "rock")
 		rock.rotation.y = rng.randf_range(0.0, TAU)
 
-	# Glowing crystals floating near the course.
+	# Glowing crystals floating along the stages.
 	var crystal := _glow_material(Color(0.45, 0.85, 1.0), 2.2)
 	var crystal_spots: Array[Vector3] = [
-		Vector3(-24.0, 6.0, -10.0), Vector3(12.0, 2.0, -60.0), Vector3(-44.0, 9.0, -92.0),
-		Vector3(-100.0, 4.0, -50.0), Vector3(-70.0, 3.0, 0.0), Vector3(-100.0, 7.0, 40.0),
-		Vector3(-48.0, 9.0, 48.0), Vector3(26.0, 5.0, 20.0),
+		Vector3(-24.0, 108.0, -6.0), Vector3(24.0, 90.0, -80.0), Vector3(-26.0, 70.0, -170.0),
+		Vector3(330.0, 100.0, -60.0), Vector3(270.0, 70.0, -170.0), Vector3(-330.0, 64.0, -40.0),
+		Vector3(-340.0, 58.0, -140.0), Vector3(24.0, 134.0, -430.0), Vector3(-26.0, 86.0, -520.0),
 	]
 	for i in crystal_spots.size():
 		var c := MeshInstance3D.new()
@@ -195,38 +254,33 @@ func _build_scenery() -> void:
 		c.material_override = crystal
 		c.position = crystal_spots[i]
 		c.rotation = Vector3(0.0, rng.randf_range(0.0, TAU), rng.randf_range(-0.25, 0.25))
+		c.scale = Vector3.ONE * 2.0
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_own(_decor, c, "Crystal%d" % i)
 
 	var sea := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(3200.0, 3200.0)
+	plane.size = Vector2(5000.0, 5000.0)
 	sea.mesh = plane
 	var sea_mat := ShaderMaterial.new()
 	sea_mat.shader = load("res://fx/cloud_sea.gdshader")
 	sea.material_override = sea_mat
-	sea.position = Vector3(-40.0, -78.0, -20.0)
+	sea.position = Vector3(0.0, -90.0, -200.0)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_own(_decor, sea, "CloudSea")
 
 
-func _build_course() -> void:
-	var n := Vector3.FORWARD
-	var s := Vector3.BACK
-	var w := Vector3.LEFT
-	var e := Vector3.RIGHT
-	_ring("START", Vector3(0.0, 1.6, 2.0), n, 2.6, Vector3(0.0, 0.05, -6.0), n)
-	_ring("SLIDE", Vector3(0.0, 1.2, -19.6), n, 1.15, Vector3(0.0, -6.95, -42.0), n)
-	_ring("WALL RUN", Vector3(2.5, -4.6, -61.0), n, 2.0, Vector3(-2.0, -6.95, -80.0), w)
-	_ring("CANYON", Vector3(-74.5, -7.2, -80.0), w, 2.6, Vector3(-84.0, -9.95, -76.0), s)
-	_ring("MANTLE", Vector3(-84.0, -0.9, -42.0), s, 2.2, Vector3(-84.0, -2.45, -40.0), s)
-	_ring("PILLARS", Vector3(-84.0, 0.2, -5.0), s, 2.2, Vector3(-84.0, -2.45, 1.0), s)
-	_ring("BLINK", Vector3(-84.0, -0.4, 13.0), s, 2.6, Vector3(-84.0, -3.95, 26.0), s)
-	_ring("TOWER", Vector3(-64.0, 5.2, 36.0), e, 2.2, Vector3(-66.0, 3.55, 36.0), e)
-	_ring("FINISH", Vector3(-37.5, -5.2, 36.0), e, 2.8, Vector3(-30.0, -7.95, 36.0), e)
-
-
 # --- Builders -----------------------------------------------------------------
+
+## Unit direction `heading` degrees left of north (-z), flat.
+func _heading(heading: float) -> Vector3:
+	return Vector3(-sin(deg_to_rad(heading)), 0.0, -cos(deg_to_rad(heading)))
+
+
+## The same direction in the XZ plane.
+func _heading2(heading: float) -> Vector2:
+	return Vector2(-sin(deg_to_rad(heading)), -cos(deg_to_rad(heading)))
+
 
 ## A floating island: a grass-topped slab with stepped rock underneath.
 func _island(id: String, x0: float, x1: float, z0: float, z1: float, top: float) -> void:
@@ -266,12 +320,102 @@ func _ramp(id: String, a: Vector3, b: Vector3, width: float, mat: String, thickn
 	return box
 
 
-func _ring(label: String, pos: Vector3, through: Vector3, radius: float, respawn: Vector3, respawn_facing: Vector3) -> void:
+## A surf ramp: a ridge from `a` to `b` with a face falling SURF_ANGLE to each
+## side, `half_width` out. `faces` 1 keeps only the left face (looking from a
+## to b), 2 only the right; the other side is then a sheer wall.
+func _wedge(id: String, a: Vector3, b: Vector3, half_width: float, faces := 3) -> void:
+	var dir := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
+	var right := dir.cross(Vector3.UP).normalized()
+	var drop := Vector3.DOWN * half_width * tan(deg_to_rad(SURF_ANGLE))
+	var l := -right * half_width if faces & 1 else Vector3.ZERO
+	var r := right * half_width if faces & 2 else Vector3.ZERO
+	var front := PackedVector3Array([a, a + r + drop, a + l + drop])
+	var back := PackedVector3Array([b, b + r + drop, b + l + drop])
+	_prism(id, front, back, "surf")
+
+
+## A wall from p0 to p1 (XZ, its middle line) between heights y0 and y1,
+## leaning `lean` degrees toward its right (seen from p0 to p1); the middle
+## line is exact at height `pivot` (default y0) and slides sideways above and
+## below it. Any lean up to 20° can still be wall run.
+func _wall(id: String, p0: Vector2, p1: Vector2, y0: float, y1: float, thickness: float, lean: float, pivot := NAN) -> void:
+	if is_nan(pivot):
+		pivot = y0
+	var a := Vector3(p0.x, 0.0, p0.y)
+	var b := Vector3(p1.x, 0.0, p1.y)
+	var dir := (b - a).normalized()
+	var right := dir.cross(Vector3.UP).normalized()
+	var half := right * thickness * 0.5
+	var t := tan(deg_to_rad(lean))
+	var outline := func(p: Vector3) -> PackedVector3Array:
+		var low := p + right * (y0 - pivot) * t + Vector3.UP * y0
+		var high := p + right * (y1 - pivot) * t + Vector3.UP * y1
+		return PackedVector3Array([low - half, low + half, high + half, high - half])
+	_prism(id, outline.call(a), outline.call(b), "wallrun")
+
+
+## A convex prism between two matching outlines (same count, same order):
+## a cap at each end and a quad down each side. Collides as a convex hull.
+func _prism(id: String, front: PackedVector3Array, back: PackedVector3Array, mat: String) -> void:
+	var body := StaticBody3D.new()
+	_own(_geometry, body, id)
+	var points := front.duplicate()
+	points.append_array(back)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
+	var shape := CollisionShape3D.new()
+	shape.shape = hull
+	_own(body, shape, "Collision")
+	var center := Vector3.ZERO
+	for p in points:
+		center += p / points.size()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var back_cap := back.duplicate()
+	back_cap.reverse()
+	_face(st, front, center)
+	_face(st, back_cap, center)
+	var n := front.size()
+	for i in n:
+		var j := (i + 1) % n
+		_face(st, PackedVector3Array([front[i], front[j], back[j], back[i]]), center)
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = st.commit()
+	mesh.material_override = _mats[mat]
+	_own(body, mesh, "Mesh")
+
+
+## One flat face as a triangle fan, wound so it faces away from `center`, with
+## UVs running 0..1 to its edges (the toon shader draws ink lines there).
+func _face(st: SurfaceTool, poly: PackedVector3Array, center: Vector3) -> void:
+	var normal := (poly[1] - poly[0]).cross(poly[2] - poly[0]).normalized()
+	var mid := Vector3.ZERO
+	for p in poly:
+		mid += p / poly.size()
+	if normal.dot(mid - center) < 0.0:
+		poly.reverse()
+		normal = -normal
+	var uvs: Array[Vector2] = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	if poly.size() == 3:
+		uvs = [Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 1)]
+	# Godot draws clockwise triangles as front faces.
+	for i in range(1, poly.size() - 1):
+		for k: int in [0, i + 1, i]:
+			st.set_normal(normal)
+			st.set_uv(uvs[k])
+			st.add_vertex(poly[k])
+
+
+## A ring to fly through. `warp` rings send you on to `respawn` (the next
+## stage) as you pass; every ring's `respawn` is where a fall takes you after it.
+func _ring(label: String, pos: Vector3, through: Vector3, radius: float, respawn: Vector3, respawn_facing: Vector3, warp := false) -> void:
 	var index := _course.get_child_count()
 	var ring := Marker3D.new()
 	ring.transform = Transform3D(Basis.looking_at(through, Vector3.UP), pos)
 	ring.set_meta("radius", radius)
 	ring.set_meta("label", label)
+	if warp:
+		ring.set_meta("warp", true)
 	_own(_course, ring, "Ring%d" % index)
 	var spawn_xf := Transform3D(Basis.looking_at(respawn_facing, Vector3.UP), respawn)
 	var r := Marker3D.new()
@@ -393,6 +537,8 @@ func _make_materials() -> void:
 	_toon("ledge", toon, {"albedo": Color(0.9, 0.56, 0.42), "top_albedo": Color(0.99, 0.82, 0.6), "top_blend": 1.0})
 	_toon("pillar", toon, {"albedo": Color(0.36, 0.66, 0.64), "top_albedo": Color(0.7, 0.92, 0.82), "top_blend": 1.0})
 	_toon("slide", toon, {"albedo": Color(0.98, 0.76, 0.34), "grid_major": 2.0, "grid_major_strength": 0.22})
+	_toon("surf", toon, {"albedo": Color(0.86, 0.45, 0.7), "grid_major": 4.0, "grid_major_strength": 0.28,
+		"grid_minor_strength": 0.1})
 	_toon("far_stone", toon, {"albedo": Color(0.86, 0.82, 0.9), "grid_minor_strength": 0.0, "grid_major_strength": 0.0, "ink_width": 0.0})
 	_toon("far_roof", toon, {"albedo": Color(0.4, 0.32, 0.66), "grid_minor_strength": 0.0, "grid_major_strength": 0.0, "ink_width": 0.0})
 	_toon("far_trim", toon, {"albedo": Color(0.98, 0.78, 0.4), "grid_minor_strength": 0.0, "grid_major_strength": 0.0, "ink_width": 0.0})
@@ -436,10 +582,10 @@ func _add_environment() -> void:
 	env.fog_light_color = Color(0.96, 0.8, 0.7)
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = 0.15
-	env.fog_density = 0.0016
+	env.fog_density = 0.0011
 	env.fog_sky_affect = 0.0
-	env.fog_height = -14.0
-	env.fog_height_density = 0.045
+	env.fog_height = -30.0
+	env.fog_height_density = 0.035
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.12
 	env.adjustment_contrast = 1.04
@@ -456,6 +602,6 @@ func _add_environment() -> void:
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 140.0
+	sun.directional_shadow_max_distance = 180.0
 	sun.directional_shadow_blend_splits = true
 	_own(_root, sun, "Sun")

@@ -30,7 +30,8 @@ func _ready() -> void:
 	var tests: Array[Callable] = [
 		test_run_speed, test_sprint_speed, test_jump_height, test_double_jump,
 		test_coyote_time, test_jump_buffer, test_bunny_hop_keeps_momentum,
-		test_air_forward_adds_nothing, test_air_strafing_gains_speed,
+		test_air_forward_adds_nothing, test_air_strafing_gains_speed, test_kicker_launches, test_surf_ramp,
+		test_surf_hard_landing_sticks,
 		test_wall_run, test_wall_jump, test_same_wall_blocked, test_wall_run_chain,
 		test_blink_distance, test_blink_stops_at_wall, test_blink_recharge, test_blink_upward,
 		test_mantle, test_vault, test_mantle_pays_for_the_climb, test_mantle_after_wall_bump,
@@ -309,6 +310,76 @@ func test_air_strafing_gains_speed() -> void:
 		await _tick()
 	check(int(hops["n"]) >= 4, "should have kept hopping, got %d jumps" % hops["n"])
 	check(hspeed() > start + 4.0, "strafing should build speed: %.2f -> %.2f m/s" % [start, hspeed()])
+
+
+func test_kicker_launches() -> void:
+	_floor()
+	_box(Vector3(0, 2.0, -10), Vector3(4, 0.5, 10), 25.0) # 25° up toward -z, lip at y 4.3
+	_place(Vector3(0, 0, 2))
+	await _settle()
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	var lip := 2.0 + 5.0 * sin(deg_to_rad(25.0)) + 0.25 * cos(deg_to_rad(25.0))
+	var top := 0.0
+	for i in roundi(2.5 / TICK):
+		await _tick()
+		top = maxf(top, player.global_position.y)
+	check(top > lip + 0.4, "running off the top of a kicker should launch you: peak %.2f m, lip %.2f m" % [top, lip])
+
+
+## A surf ramp: a ridge along z at x = 0, height 20, with faces sloping
+## `angle` degrees down to either side.
+func _surf_ramp(angle: float) -> void:
+	var w := 12.0
+	var h := w * tan(deg_to_rad(angle))
+	var pts := PackedVector3Array()
+	for z: float in [20.0, -300.0]:
+		pts.append_array([Vector3(0, 20, z), Vector3(w, 20 - h, z), Vector3(-w, 20 - h, z)])
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	var body := StaticBody3D.new()
+	body.add_child(col)
+	world.add_child(body)
+
+
+## Drop onto the ramp's right face 3 m from the ridge, moving along it at
+## 15 m/s with `strafe` held, and fly for `seconds`.
+func _surf(strafe: float, seconds: float) -> void:
+	var y := 20.0 - 3.0 * tan(deg_to_rad(60.0)) + 0.6
+	_place(Vector3(3, y, 0))
+	await _tick()
+	player.velocity = Vector3(0, 0, -15)
+	input.move = Vector2(strafe, 0)
+	await _seconds(seconds)
+
+
+func test_surf_ramp() -> void:
+	_surf_ramp(60.0)
+	var face_y := 20.0 - 3.0 * tan(deg_to_rad(60.0))
+	await _surf(-1.0, 2.0) # strafe left, into the ramp
+	var p := player.global_position
+	check(p.z < -25.0, "should travel along the ramp, got to z %.1f" % p.z)
+	check(absf(p.x - 3.0) < 1.5 and absf(p.y - face_y) < 2.0, "strafing into the ramp should hold you on it, at (%.1f, %.1f)" % [p.x, p.y])
+	check(hspeed() > 14.0, "surfing should keep its speed, %.2f m/s" % hspeed())
+	await _surf(0.0, 1.0) # let go: slide down the face and off it
+	check(player.global_position.x > 7.0, "letting go should slide you off the side, x %.1f" % player.global_position.x)
+	check(hspeed() > 18.0, "the slope should turn the fall into speed, %.2f m/s" % hspeed())
+
+
+## Surf grip: landing hard on a face while holding into it still sticks.
+func test_surf_hard_landing_sticks() -> void:
+	_surf_ramp(60.0)
+	var y := 20.0 - 3.0 * tan(deg_to_rad(60.0)) + 0.6
+	_place(Vector3(3, y, 0))
+	await _tick()
+	player.velocity = Vector3(0, -25, -12)
+	input.move = Vector2(-1, 0)
+	await _seconds(1.0)
+	var x := player.global_position.x
+	check(x < 7.0, "holding into the ramp should catch a hard landing, slid to x %.1f" % x)
+	check(player.state == Player.State.AIR, "should still be surfing, %s" % player.state_name())
 
 
 # --- Wall run -------------------------------------------------------------------

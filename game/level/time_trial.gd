@@ -6,16 +6,22 @@ extends Node
 ## direction you fly through it (-Z), carries "radius" and "label" metadata,
 ## and has a "Respawn" child where you come back after falling once you have
 ## passed it. Crossing ring 0 starts the clock, crossing the last stops it.
+## A ring with "warp" metadata is a stage gate: passing it sends you straight
+## on to its Respawn, the start of the next stage, as a surf map's end zones do.
 
 signal started
 signal ring_passed(index: int, time: float, delta_to_best: float, has_best: bool)
 signal finished(time: float, best: float, is_record: bool)
 signal checkpoint_respawn
+## A warp gate sent you on to the next stage.
+signal warped
 signal reset
 
 enum Phase { READY, RUNNING, FINISHED }
 
 const RECORDS_PATH := "user://records.cfg"
+## The section of the records file this course keeps its best run in.
+const RECORDS_SECTION := "surf"
 ## Generous: brushing the rim of a ring still counts.
 const DETECT_MARGIN := 0.6
 const COLOR_NEXT := Color(1.0, 0.78, 0.28)
@@ -139,6 +145,17 @@ func _pass(time: float) -> void:
 		_finish(time)
 	else:
 		next_ring = index + 1
+	if rings[index].get_meta("warp", false):
+		_warp(index)
+
+
+func _warp(index: int) -> void:
+	var marker := rings[index].get_node_or_null("Respawn") as Marker3D
+	if marker == null:
+		return
+	player.teleport(marker.global_transform)
+	_prev_center = _player_center()
+	warped.emit()
 
 
 func _finish(time: float) -> void:
@@ -289,16 +306,17 @@ func _load_records() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(RECORDS_PATH) != OK:
 		return
-	best_time = cfg.get_value("playground", "best_time", 0.0)
-	best_splits = PackedFloat64Array(cfg.get_value("playground", "best_splits", []))
+	best_time = cfg.get_value(RECORDS_SECTION, "best_time", 0.0)
+	best_splits = PackedFloat64Array(cfg.get_value(RECORDS_SECTION, "best_splits", []))
 
 
 func _save_records() -> void:
 	if not save_records:
 		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("playground", "best_time", best_time)
-	cfg.set_value("playground", "best_splits", Array(best_splits))
+	cfg.load(RECORDS_PATH) # keep any other sections
+	cfg.set_value(RECORDS_SECTION, "best_time", best_time)
+	cfg.set_value(RECORDS_SECTION, "best_splits", Array(best_splits))
 	cfg.save(RECORDS_PATH)
 
 
