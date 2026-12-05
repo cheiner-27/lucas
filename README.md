@@ -21,6 +21,8 @@ godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn    # a 
 godot --headless --path game --fixed-fps 120 res://tests/swarm_bench.tscn   # what 100 to 2000 enemies cost
 ```
 
+Every function stays at or under cyclomatic complexity 12 and cognitive complexity 18. In Claude Code sessions a hook checks this on each commit and push ([CLAUDE.md](CLAUDE.md)).
+
 ## Layout
 
 ```
