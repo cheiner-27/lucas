@@ -794,28 +794,38 @@ func test_spell_codes_ignore_order() -> void:
 ## The promise docs/SPELLS.md makes: every kit of 4 makes 10 spells, at least
 ## 2 of them active movement spells and at least 3 active attacks.
 func test_spell_every_kit_is_playable() -> void:
-	var kits := 0
+	var kits := _all_kits()
+	for kit: Array in kits:
+		_check_kit_is_playable(kit)
+	check(kits.size() == 15, "there should be 15 kits, counted %d" % kits.size())
+
+
+## Every way to pick 4 of the 6 elements.
+func _all_kits() -> Array:
+	var kits := []
 	for a in 6:
 		for b in range(a + 1, 6):
 			for c in range(b + 1, 6):
 				for d in range(c + 1, 6):
-					kits += 1
-					var kit := [a, b, c, d]
-					var spells := SpellBook.spells_for_kit(kit)
-					var moves := 0
-					var attacks := 0
-					for spell in spells:
-						if SpellBook.is_passive(spell):
-							continue
-						if spell["role"] == SpellBook.Role.MOVEMENT:
-							moves += 1
-						else:
-							attacks += 1
-					var names := ", ".join(kit.map(func(e: int) -> String: return SpellBook.ELEMENT_NAMES[e]))
-					check(spells.size() == 10, "%s makes %d spells, expected 10" % [names, spells.size()])
-					check(moves >= 2, "%s has %d active movement spells" % [names, moves])
-					check(attacks >= 3, "%s has %d active attacks" % [names, attacks])
-	check(kits == 15, "there should be 15 kits, counted %d" % kits)
+					kits.append([a, b, c, d])
+	return kits
+
+
+func _check_kit_is_playable(kit: Array) -> void:
+	var spells := SpellBook.spells_for_kit(kit)
+	var moves := 0
+	var attacks := 0
+	for spell in spells:
+		if SpellBook.is_passive(spell):
+			continue
+		if spell["role"] == SpellBook.Role.MOVEMENT:
+			moves += 1
+		else:
+			attacks += 1
+	var names := ", ".join(kit.map(func(e: int) -> String: return SpellBook.ELEMENT_NAMES[e]))
+	check(spells.size() == 10, "%s makes %d spells, expected 10" % [names, spells.size()])
+	check(moves >= 2, "%s has %d active movement spells" % [names, moves])
+	check(attacks >= 3, "%s has %d active attacks" % [names, attacks])
 
 
 func test_spell_number_code() -> void:

@@ -103,8 +103,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_paused(not get_tree().paused)
 		get_viewport().set_input_as_handled()
 		return
-	if get_tree().paused:
-		return
+	if not get_tree().paused:
+		_game_input(event)
+
+
+## Keys and clicks that only work while the game is running.
+func _game_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"toggle_tuning"):
 		tuning.visible = not tuning.visible
 		if not tuning.visible:

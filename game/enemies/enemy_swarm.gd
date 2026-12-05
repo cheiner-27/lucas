@@ -416,18 +416,13 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 	var goal := goal_position()
 	var px := goal.x
 	var pz := goal.z
-	var untouchable: Variant = target.get("untouchable")
-	var can_touch := not (untouchable is bool and bool(untouchable))
-	var slow := _slow
-	var zones := _zones
+	var can_touch := _can_touch_target()
 	var speed := settings.speed
 	var accel := settings.accel * dt
 	var spacing := settings.spacing
-	var spacing_sq := spacing * spacing
 	var push_k := settings.separation
 	var contact_sq := settings.contact_range * settings.contact_range
 	var direct_sq := DIRECT_RANGE * DIRECT_RANGE
-	var gap_sq := MIN_GAP * MIN_GAP
 	var ox := _bounds.position.x
 	var oz := _bounds.position.y
 	var ex := _bounds.end.x
@@ -435,22 +430,15 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 	var fox := _flow_origin.x
 	var foz := _flow_origin.y
 	var inv_flow := 1.0 / FLOW_CELL
-	var inv_hash := 1.0 / HASH_CELL
 	var inv_solid := 1.0 / SOLID_CELL
-	var keys := _keys
-	var starts := _cell_start
-	var ends := _cell_end
 	var flow := _flow
 	var solid := _solid
 	var cols := _cols
-	var hcols := _hcols
-	var hrows := _hrows
 	var scols := _scols
 	var srows := _srows
 	for i in range(first, count, groups):
 		var p := _pos[i]
 		_prev[i] = p
-		var v := _vel[i]
 		var dx := px - p.x
 		var dz := pz - p.z
 		var d2 := dx * dx + dz * dz
@@ -466,84 +454,20 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 			var f := flow[int((p.z - foz) * inv_flow) * cols + int((p.x - fox) * inv_flow)]
 			want_x = f.x
 			want_z = f.y
-		# Push away from neighbors closer than the spacing.
-		var hx := clampi(int((p.x - ox) * inv_hash), 0, hcols - 1)
-		var hz := clampi(int((p.z - oz) * inv_hash), 0, hrows - 1)
-		var push_x := 0.0
-		var push_z := 0.0
-		var fix_x := 0.0
-		var fix_z := 0.0
-		for cz in range(maxi(hz - 1, 0), mini(hz + 2, hrows)):
-			for cx in range(maxi(hx - 1, 0), mini(hx + 2, hcols)):
-				var c := cz * hcols + cx
-				var s := starts[c]
-				if s < 0:
-					continue
-				for k in range(s, ends[c]):
-					var j := keys[k] & INDEX_MASK
-					if j == i:
-						continue
-					var q := _pos[j]
-					var qx := p.x - q.x
-					var qz := p.z - q.z
-					var q2 := qx * qx + qz * qz
-					if q2 < spacing_sq and q2 > 0.000001:
-						var qd := sqrt(q2)
-						var fpush := (spacing - qd) / (spacing * qd)
-						push_x += qx * fpush
-						push_z += qz * fpush
-						if q2 < gap_sq:
-							var fix := (MIN_GAP - qd) * 0.5 / qd
-							fix_x += qx * fix
-							fix_z += qz * fix
-		var vx := v.x
-		var vz := v.z
-		var vy := v.y
-		var y := p.y
-		if y > 0.0 or vy > 0.0:
-			# Knocked into the air: no steering until they land.
-			vy -= GRAVITY * dt
-			y += vy * dt
-			if y <= 0.0:
-				y = 0.0
-				vy = 0.0
-		else:
-			var spd := speed
-			for k in zones:
-				var sx := p.x - slow[k * 5]
-				var sz := p.z - slow[k * 5 + 1]
-				if sx * sx + sz * sz < slow[k * 5 + 2]:
-					spd *= slow[k * 5 + 3]
-			var gx := want_x * spd + push_x * push_k - vx
-			var gz := want_z * spd + push_z * push_k - vz
-			var g2 := gx * gx + gz * gz
-			if g2 > accel * accel:
-				var gs := accel / sqrt(g2)
-				gx *= gs
-				gz *= gs
-			vx += gx
-			vz += gz
-		var fix_len := sqrt(fix_x * fix_x + fix_z * fix_z)
-		if fix_len > 0.3:
-			fix_x *= 0.3 / fix_len
-			fix_z *= 0.3 / fix_len
-		var nx := clampf(p.x + vx * dt + fix_x, ox, ex)
-		var nz := clampf(p.z + vz * dt + fix_z, oz, ez)
-		# Solid cells: slide along whichever axis is free.
+		var sep := _separation(p, spacing, ox, oz)
+		var nv := _new_velocity(p, _vel[i], want_x, want_z, sep, push_k, speed, accel, dt)
+		var vx := nv.x
+		var vz := nv.z
+		var nx := clampf(p.x + vx * dt + sep.z, ox, ex)
+		var nz := clampf(p.z + vz * dt + sep.w, oz, ez)
 		if solid[clampi(int((nz - oz) * inv_solid), 0, srows - 1) * scols + clampi(int((nx - ox) * inv_solid), 0, scols - 1)]:
-			if not solid[clampi(int((p.z - oz) * inv_solid), 0, srows - 1) * scols + clampi(int((nx - ox) * inv_solid), 0, scols - 1)]:
-				nz = p.z
-				vz = 0.0
-			elif not solid[clampi(int((nz - oz) * inv_solid), 0, srows - 1) * scols + clampi(int((p.x - ox) * inv_solid), 0, scols - 1)]:
-				nx = p.x
-				vx = 0.0
-			else:
-				nx = p.x
-				nz = p.z
-				vx = 0.0
-				vz = 0.0
-		_pos[i] = Vector3(nx, y, nz)
-		_vel[i] = Vector3(vx, vy, vz)
+			var slid := _slide_off_solid(p, nx, nz, vx, vz)
+			nx = slid.x
+			nz = slid.y
+			vx = slid.z
+			vz = slid.w
+		_pos[i] = Vector3(nx, nv.w, nz)
+		_vel[i] = Vector3(vx, nv.y, vz)
 		# Face the way they walk, or the player when standing still.
 		var fx := vx
 		var fz := vz
@@ -556,17 +480,114 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 			_sin[i] = -fx / fl
 		_flash[i] = maxf(_flash[i] - dt * 6.0, 0.0)
 		var touch := _touch[i] - dt
-		if can_touch and touch <= 0.0:
-			var tx := tp.x - p.x
-			var tz := tp.z - p.z
-			if tx * tx + tz * tz < contact_sq and absf(p.y - tp.y) < 1.6:
-				touch = 1.0
-				touches += 1
-				touched_player.emit()
+		var tx := tp.x - p.x
+		var tz := tp.z - p.z
+		if can_touch and touch <= 0.0 and tx * tx + tz * tz < contact_sq and absf(p.y - tp.y) < 1.6:
+			touch = 1.0
+			touches += 1
+			touched_player.emit()
 		_touch[i] = touch
 	var used := Time.get_ticks_usec() - t0
 	sim_ms = lerpf(sim_ms, used / 1000.0, 0.05)
 	_count_stat("sim", used)
+
+
+## True unless the target says it can't be touched (a burrowing wizard).
+func _can_touch_target() -> bool:
+	var untouchable: Variant = target.get("untouchable")
+	return not (untouchable is bool and bool(untouchable))
+
+
+## How the neighbors of an enemy at p push it: (push x, push z, fix x, fix z).
+## The push, from every neighbor closer than `spacing`, steers it away. The
+## fix moves it straight out of overlaps closer than MIN_GAP, at most 0.3 m.
+## (ox, oz) is the corner of the walkable area.
+func _separation(p: Vector3, spacing: float, ox: float, oz: float) -> Vector4:
+	var spacing_sq := spacing * spacing
+	var gap_sq := MIN_GAP * MIN_GAP
+	var inv_hash := 1.0 / HASH_CELL
+	var keys := _keys
+	var starts := _cell_start
+	var ends := _cell_end
+	var hcols := _hcols
+	var hrows := _hrows
+	var hx := clampi(int((p.x - ox) * inv_hash), 0, hcols - 1)
+	var hz := clampi(int((p.z - oz) * inv_hash), 0, hrows - 1)
+	var push_x := 0.0
+	var push_z := 0.0
+	var fix_x := 0.0
+	var fix_z := 0.0
+	for cz in range(maxi(hz - 1, 0), mini(hz + 2, hrows)):
+		for cx in range(maxi(hx - 1, 0), mini(hx + 2, hcols)):
+			var c := cz * hcols + cx
+			# An empty cell's range is (-1, -1). The enemy itself fails the
+			# distance test below (q2 is 0).
+			for k in range(starts[c], ends[c]):
+				var q := _pos[keys[k] & INDEX_MASK]
+				var qx := p.x - q.x
+				var qz := p.z - q.z
+				var q2 := qx * qx + qz * qz
+				if q2 < spacing_sq and q2 > 0.000001:
+					var qd := sqrt(q2)
+					var fpush := (spacing - qd) / (spacing * qd)
+					push_x += qx * fpush
+					push_z += qz * fpush
+					if q2 < gap_sq:
+						var fix := (MIN_GAP - qd) * 0.5 / qd
+						fix_x += qx * fix
+						fix_z += qz * fix
+	var fix_len := sqrt(fix_x * fix_x + fix_z * fix_z)
+	if fix_len > 0.3:
+		fix_x *= 0.3 / fix_len
+		fix_z *= 0.3 / fix_len
+	return Vector4(push_x, push_z, fix_x, fix_z)
+
+
+## An enemy's velocity after one step, as (x, y, z, new height). Knocked into
+## the air, it falls without steering until it lands. On the ground it steers
+## toward (want_x, want_z) at `speed`, slower inside slow zones, plus the push
+## from `sep` (see _separation), its velocity changing by at most `accel`.
+func _new_velocity(p: Vector3, v: Vector3, want_x: float, want_z: float, sep: Vector4,
+		push_k: float, speed: float, accel: float, dt: float) -> Vector4:
+	var vx := v.x
+	var vz := v.z
+	var vy := v.y
+	var y := p.y
+	if y > 0.0 or vy > 0.0:
+		vy -= GRAVITY * dt
+		y += vy * dt
+		if y <= 0.0:
+			y = 0.0
+			vy = 0.0
+		return Vector4(vx, vy, vz, y)
+	var spd := speed
+	for k in _zones:
+		var sx := p.x - _slow[k * 5]
+		var sz := p.z - _slow[k * 5 + 1]
+		if sx * sx + sz * sz < _slow[k * 5 + 2]:
+			spd *= _slow[k * 5 + 3]
+	var gx := want_x * spd + sep.x * push_k - vx
+	var gz := want_z * spd + sep.y * push_k - vz
+	var g2 := gx * gx + gz * gz
+	if g2 > accel * accel:
+		var gs := accel / sqrt(g2)
+		gx *= gs
+		gz *= gs
+	return Vector4(vx + gx, vy, vz + gz, y)
+
+
+## A step from p to (nx, nz) that ended in a solid cell slides along
+## whichever axis is free instead, or stops. Returns (nx, nz, vx, vz) with
+## the blocked moves taken out.
+func _slide_off_solid(p: Vector3, nx: float, nz: float, vx: float, vz: float) -> Vector4:
+	var ox := _bounds.position.x
+	var oz := _bounds.position.y
+	var inv := 1.0 / SOLID_CELL
+	if not _solid[clampi(int((p.z - oz) * inv), 0, _srows - 1) * _scols + clampi(int((nx - ox) * inv), 0, _scols - 1)]:
+		return Vector4(nx, p.z, vx, 0.0)
+	if not _solid[clampi(int((nz - oz) * inv), 0, _srows - 1) * _scols + clampi(int((p.x - ox) * inv), 0, _scols - 1)]:
+		return Vector4(p.x, nz, 0.0, vz)
+	return Vector4(p.x, p.z, 0.0, 0.0)
 
 
 ## Sort enemies by hash cell, so neighbors and hit tests only look nearby.
@@ -581,7 +602,10 @@ func _build_hash() -> void:
 		var c := clampi(int((p.z - oz) * inv), 0, _hrows - 1) * _hcols + clampi(int((p.x - ox) * inv), 0, _hcols - 1)
 		_keys[i] = (c << INDEX_BITS) | i
 	_keys.sort()
+	# Each cell's enemies are _keys[_cell_start[c] .. _cell_end[c]). An empty
+	# cell gets (-1, -1), an empty range, so a loop over it needs no check.
 	_cell_start.fill(-1)
+	_cell_end.fill(-1)
 	var last := -1
 	for k in count:
 		var c := _keys[k] >> INDEX_BITS
@@ -602,76 +626,99 @@ func _build_hash() -> void:
 func _step_flow(delta: float) -> void:
 	_flow_wait = maxf(_flow_wait - delta, 0.0)
 	var t0 := Time.get_ticks_usec()
-	if _phase == 0:
-		var pc := _flow_cell_of(goal_position())
-		if pc == _flow_cell or _flow_wait > 0.0:
-			return
-		_flow_cell = pc
-		_flow_wait = FLOW_INTERVAL
-		_flow_usec = 0
-		_dist.fill(-1)
-		_dist[pc] = 0
-		_queue[0] = pc
-		_q_head = 0
-		_q_tail = 1
-		_phase = 1
+	if _phase == 0 and not _start_flow():
+		return
 	var budget := FLOW_BUDGET
-	var dn := _dn
-	var da := _da
-	var db := _db
 	if _phase == 1:
-		while budget > 0 and _q_head < _q_tail:
-			budget -= 1
-			var c := _queue[_q_head]
-			_q_head += 1
-			var nd := _dist[c] + 1
-			for k in 8:
-				var n := c + dn[k]
-				if _blocked[n] or _dist[n] >= 0:
-					continue
-				# No cutting corners past an obstacle.
-				if k >= 4 and (_blocked[c + da[k]] or _blocked[c + db[k]]):
-					continue
-				_dist[n] = nd
-				_queue[_q_tail] = n
-				_q_tail += 1
-		if _q_head >= _q_tail:
-			_phase = 2
-			_dir_next = 0
+		budget = _spread_flow(budget)
 	if _phase == 2:
-		var end := mini(_dir_next + budget * 2, _cols * _rows)
-		var ux := _ux
-		var uz := _uz
-		for c in range(_dir_next, end):
-			var d := _dist[c]
-			if d <= 0:
-				_next_flow[c] = Vector2.ZERO
-				continue
-			# Downhill: the slope of the distances, so paths come out smooth
-			# rather than in eight fixed directions.
-			var gx := 0.0
-			var gz := 0.0
-			for k in 8:
-				var nd := _dist[c + dn[k]]
-				if nd < 0 or nd >= d:
-					continue
-				if k >= 4 and (_blocked[c + da[k]] or _blocked[c + db[k]]):
-					continue
-				var w := float(d - nd)
-				gx += ux[k] * w
-				gz += uz[k] * w
-			var g := Vector2(gx, gz)
-			_next_flow[c] = g.normalized() if g.length_squared() > 0.0 else Vector2.ZERO
-		_dir_next = end
-		if _dir_next >= _cols * _rows:
-			var swap := _flow
-			_flow = _next_flow
-			_next_flow = swap
-			_phase = 0
+		_aim_flow(budget)
 	_flow_usec += Time.get_ticks_usec() - t0
 	if _phase == 0:
 		flow_ms = lerpf(flow_ms, _flow_usec / 1000.0, 0.3)
 		_count_stat("flow", _flow_usec)
+
+
+## Start a new field from the goal's cell, unless the goal is still in the
+## last field's cell or FLOW_INTERVAL has not passed. True if it started.
+func _start_flow() -> bool:
+	var pc := _flow_cell_of(goal_position())
+	if pc == _flow_cell or _flow_wait > 0.0:
+		return false
+	_flow_cell = pc
+	_flow_wait = FLOW_INTERVAL
+	_flow_usec = 0
+	_dist.fill(-1)
+	_dist[pc] = 0
+	_queue[0] = pc
+	_q_head = 0
+	_q_tail = 1
+	_phase = 1
+	return true
+
+
+## Phase 1: walking distances spread out from the goal's cell, breadth first,
+## for up to `budget` cells. Returns the budget left.
+func _spread_flow(budget: int) -> int:
+	var dn := _dn
+	var da := _da
+	var db := _db
+	while budget > 0 and _q_head < _q_tail:
+		budget -= 1
+		var c := _queue[_q_head]
+		_q_head += 1
+		var nd := _dist[c] + 1
+		for k in 8:
+			var n := c + dn[k]
+			if _blocked[n] or _dist[n] >= 0:
+				continue
+			# No cutting corners past an obstacle.
+			if k >= 4 and (_blocked[c + da[k]] or _blocked[c + db[k]]):
+				continue
+			_dist[n] = nd
+			_queue[_q_tail] = n
+			_q_tail += 1
+	if _q_head >= _q_tail:
+		_phase = 2
+		_dir_next = 0
+	return budget
+
+
+## Phase 2: point up to 2 x `budget` cells downhill, then swap the finished
+## field in.
+func _aim_flow(budget: int) -> void:
+	var dn := _dn
+	var da := _da
+	var db := _db
+	var end := mini(_dir_next + budget * 2, _cols * _rows)
+	var ux := _ux
+	var uz := _uz
+	for c in range(_dir_next, end):
+		var d := _dist[c]
+		if d <= 0:
+			_next_flow[c] = Vector2.ZERO
+			continue
+		# Downhill: the slope of the distances, so paths come out smooth
+		# rather than in eight fixed directions.
+		var gx := 0.0
+		var gz := 0.0
+		for k in 8:
+			var nd := _dist[c + dn[k]]
+			if nd < 0 or nd >= d:
+				continue
+			if k >= 4 and (_blocked[c + da[k]] or _blocked[c + db[k]]):
+				continue
+			var w := float(d - nd)
+			gx += ux[k] * w
+			gz += uz[k] * w
+		var g := Vector2(gx, gz)
+		_next_flow[c] = g.normalized() if g.length_squared() > 0.0 else Vector2.ZERO
+	_dir_next = end
+	if _dir_next >= _cols * _rows:
+		var swap := _flow
+		_flow = _next_flow
+		_next_flow = swap
+		_phase = 0
 
 
 func _flow_cell_of(p: Vector3) -> int:
@@ -707,6 +754,29 @@ func damage_sphere(center: Vector3, radius: float, amount: float, knockback := 0
 	var hits := 0
 	var dead := PackedInt32Array()
 	var r2 := radius * radius
+	for i in _indices_near(center, radius):
+		var p := _pos[i]
+		var dx := p.x - center.x
+		var dz := p.z - center.z
+		var dy := (p.y + 0.6 - center.y) * 0.5
+		var d2 := dx * dx + dz * dz + dy * dy
+		if d2 > r2:
+			continue
+		hits += 1
+		var d := sqrt(d2)
+		_hit(i, amount * (1.0 - 0.5 * d / radius))
+		if knockback > 0.0 or lift > 0.0:
+			_knock(i, dx, dz, d, knockback, lift)
+		if _hp[i] <= 0.0:
+			dead.append(i)
+	_remove_all(dead)
+	return hits
+
+
+## Every enemy in the hash cells that a circle of `radius` around `center`
+## overlaps: a square of cells, so some are farther away than `radius`.
+func _indices_near(center: Vector3, radius: float) -> PackedInt32Array:
+	var found := PackedInt32Array()
 	var x0 := clampi(int((center.x - radius - _bounds.position.x) / HASH_CELL), 0, _hcols - 1)
 	var x1 := clampi(int((center.x + radius - _bounds.position.x) / HASH_CELL), 0, _hcols - 1)
 	var z0 := clampi(int((center.z - radius - _bounds.position.y) / HASH_CELL), 0, _hrows - 1)
@@ -714,32 +784,19 @@ func damage_sphere(center: Vector3, radius: float, amount: float, knockback := 0
 	for cz in range(z0, z1 + 1):
 		for cx in range(x0, x1 + 1):
 			var c := cz * _hcols + cx
-			var s := _cell_start[c]
-			if s < 0:
-				continue
-			for k in range(s, _cell_end[c]):
-				var i := _keys[k] & INDEX_MASK
-				var p := _pos[i]
-				var dx := p.x - center.x
-				var dz := p.z - center.z
-				var dy := (p.y + 0.6 - center.y) * 0.5
-				var d2 := dx * dx + dz * dz + dy * dy
-				if d2 > r2:
-					continue
-				hits += 1
-				var d := sqrt(d2)
-				_hit(i, amount * (1.0 - 0.5 * d / radius))
-				if knockback > 0.0 or lift > 0.0:
-					var out := Vector2(dx, dz).normalized() if d > 0.01 else Vector2.RIGHT
-					_vel[i] = Vector3(out.x * knockback, lift, out.y * knockback)
-					if lift > 0.0:
-						var lifted := _pos[i]
-						lifted.y = maxf(lifted.y, 0.01)
-						_pos[i] = lifted
-				if _hp[i] <= 0.0:
-					dead.append(i)
-	_remove_all(dead)
-	return hits
+			for k in range(_cell_start[c], _cell_end[c]): # (-1, -1) when empty
+				found.append(_keys[k] & INDEX_MASK)
+	return found
+
+
+## Knock enemy i, (dx, dz) and `d` from a blast, away from it and up by `lift`.
+func _knock(i: int, dx: float, dz: float, d: float, knockback: float, lift: float) -> void:
+	var out := Vector2(dx, dz).normalized() if d > 0.01 else Vector2.RIGHT
+	_vel[i] = Vector3(out.x * knockback, lift, out.y * knockback)
+	if lift > 0.0:
+		var lifted := _pos[i]
+		lifted.y = maxf(lifted.y, 0.01)
+		_pos[i] = lifted
 
 
 ## Damage every enemy within `width` of the segment from `a` to `b`.

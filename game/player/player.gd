@@ -295,6 +295,13 @@ func simulate(f: InputFrame, delta: float) -> void:
 	if jet_left > 0.0:
 		_tick_jet(delta)
 	var speed_before := horizontal_velocity().length()
+	_tick_state(delta)
+	_note_wall_bump(speed_before)
+	if global_position.y < KILL_Y:
+		respawn()
+
+
+func _tick_state(delta: float) -> void:
 	match state:
 		State.GROUND:
 			_tick_ground(delta)
@@ -312,15 +319,16 @@ func simulate(f: InputFrame, delta: float) -> void:
 			_tick_grapple(delta)
 		State.BURROW:
 			_tick_burrow(delta)
-	# A wall just took speed from you: remember it for a mantle. Pressing on
-	# into the wall loses a little every tick, which must not keep an old,
-	# bigger bump alive.
+
+
+## A wall just took speed from you: remember it for a mantle. Pressing on
+## into the wall loses a little every tick, which must not keep an old,
+## bigger bump alive.
+func _note_wall_bump(speed_before: float) -> void:
 	if state != State.MANTLE and is_on_wall() and horizontal_velocity().length() < speed_before - 0.5:
 		if _bump_left <= 0.0 or speed_before >= _bump_speed:
 			_bump_speed = speed_before
 			_bump_left = MANTLE_BUMP_MEMORY
-	if global_position.y < KILL_Y:
-		respawn()
 
 
 func _tick_timers(delta: float) -> void:
@@ -472,19 +480,9 @@ func _jump_velocity(height: float) -> float:
 func _tick_air(delta: float) -> void:
 	var f := last_frame
 	if _diving:
-		# A Meteor Dive flies its arc untouched; it goes off on landing, or
-		# in mid-air if something kept it from coming down.
-		_dive_left -= delta
-		if _dive_left <= 0.0:
-			_diving = false
-			meteor_landed.emit(global_position, -velocity.y)
+		_tick_dive(delta)
 	elif _jump_buffer > 0.0:
-		if _coyote > 0.0:
-			_ground_jump()
-		elif _wall_coyote > 0.0:
-			_wall_jump(_wall_coyote_normal)
-		elif f.jump_pressed and air_jumps_left > 0 and not _about_to_land():
-			_air_jump()
+		_buffered_air_jump(f)
 	var g := settings.gravity
 	if velocity.y < 0.0 and not _diving:
 		g *= settings.fall_gravity_multiplier
@@ -503,6 +501,26 @@ func _tick_air(delta: float) -> void:
 		return
 	if not _diving:
 		_try_start_wall_run()
+
+
+## A Meteor Dive flies its arc untouched; it goes off on landing, or in
+## mid-air if something kept it from coming down.
+func _tick_dive(delta: float) -> void:
+	_dive_left -= delta
+	if _dive_left <= 0.0:
+		_diving = false
+		meteor_landed.emit(global_position, -velocity.y)
+
+
+## A jump pressed in the air (or just before): off the ground you just left,
+## off the wall you just left, or else a double jump.
+func _buffered_air_jump(f: InputFrame) -> void:
+	if _coyote > 0.0:
+		_ground_jump()
+	elif _wall_coyote > 0.0:
+		_wall_jump(_wall_coyote_normal)
+	elif f.jump_pressed and air_jumps_left > 0 and not _about_to_land():
+		_air_jump()
 
 
 ## True when falling and the ground is close enough that a jump pressed now
@@ -1311,27 +1329,37 @@ func eclipse_target() -> Dictionary:
 	var dir := look_direction()
 	var hit := _view_ray(spell_settings.eclipse_range)
 	var end: Vector3 = hit["position"] if not hit.is_empty() else from + dir * spell_settings.eclipse_range
-	var candidates: Array[Vector3] = []
-	if hit.is_empty():
-		candidates.append(end - Vector3.UP * STAND_EYE)
-	else:
-		var n: Vector3 = hit["normal"]
-		if n.y > 0.7:
-			candidates.append(end + Vector3.UP * 0.02)
-		elif n.y > -0.7:
-			var out := Vector3(n.x, 0.0, n.z).normalized()
-			var ledge := _ledge_top(end - out * (RADIUS + 0.1), spell_settings.eclipse_ledge_assist)
-			# Only a ledge you can see standing on: otherwise a wall that meets a
-			# ceiling would offer the roof above it.
-			if ledge.is_finite() and _clear_line(from, ledge + Vector3.UP * STAND_EYE):
-				candidates.append(ledge)
-			candidates.append(_feet_under(end + out * (RADIUS + 0.12)))
-	for feet in candidates:
+	for feet in _eclipse_candidates(from, hit, end):
 		var fit := _fit_height(feet)
 		if fit > 0.0 and feet.distance_to(global_position) >= SPELL_MIN_RANGE:
 			return {"feet": feet, "crouch": fit < STAND_HEIGHT}
-	# Nothing fits where you aimed (a ceiling, a gap too tight): step back
-	# along your view until the body fits.
+	return _eclipse_step_back(from, dir, end)
+
+
+## Where Eclipse Step tries first, best first, for a view ray that hit `hit`
+## (or nothing) and ended at `end`.
+func _eclipse_candidates(from: Vector3, hit: Dictionary, end: Vector3) -> Array[Vector3]:
+	var candidates: Array[Vector3] = []
+	if hit.is_empty():
+		candidates.append(end - Vector3.UP * STAND_EYE)
+		return candidates
+	var n: Vector3 = hit["normal"]
+	if n.y > 0.7:
+		candidates.append(end + Vector3.UP * 0.02)
+	elif n.y > -0.7:
+		var out := Vector3(n.x, 0.0, n.z).normalized()
+		var ledge := _ledge_top(end - out * (RADIUS + 0.1), spell_settings.eclipse_ledge_assist)
+		# Only a ledge you can see standing on: otherwise a wall that meets a
+		# ceiling would offer the roof above it.
+		if ledge.is_finite() and _clear_line(from, ledge + Vector3.UP * STAND_EYE):
+			candidates.append(ledge)
+		candidates.append(_feet_under(end + out * (RADIUS + 0.12)))
+	return candidates
+
+
+## Nothing fits where you aimed (a ceiling, a gap too tight): step back along
+## your view until the body fits.
+func _eclipse_step_back(from: Vector3, dir: Vector3, end: Vector3) -> Dictionary:
 	var d := from.distance_to(end) - 0.5
 	while d >= SPELL_MIN_RANGE:
 		var feet := _feet_under(from + dir * d)

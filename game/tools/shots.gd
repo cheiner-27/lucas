@@ -19,22 +19,18 @@ const VIEWS := {
 }
 
 
+var _out := "user://shots"
+var _only: PackedStringArray = []
+var _hfov := 100.0
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
 
 func _run() -> void:
-	var out := "user://shots"
-	var only: PackedStringArray = []
-	var hfov := 100.0
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--out="):
-			out = arg.trim_prefix("--out=")
-		elif arg.begins_with("--only="):
-			only = arg.trim_prefix("--only=").split(",")
-		elif arg.begins_with("--fov="):
-			hfov = arg.trim_prefix("--fov=").to_float()
-	DirAccess.make_dir_recursive_absolute(out)
+	_read_args()
+	DirAccess.make_dir_recursive_absolute(_out)
 
 	var level: Node3D = load("res://level/playground.tscn").instantiate()
 	root.add_child(level)
@@ -48,24 +44,39 @@ func _run() -> void:
 		await process_frame
 
 	for view_name: String in VIEWS:
-		if not only.is_empty() and not only.has(view_name):
+		if not _only.is_empty() and not _only.has(view_name):
 			continue
-		var v: Array = VIEWS[view_name]
-		var from: Vector3 = v[0]
-		var to: Vector3 = v[1]
-		if view_name == "top":
-			cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-			cam.size = 190.0
-		else:
-			cam.projection = Camera3D.PROJECTION_PERSPECTIVE
-			var h: float = v[2] if v[2] > 0.0 else hfov
-			cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(h) * 0.5) * 9.0 / 16.0))
-		var up := Vector3.FORWARD if view_name == "top" else Vector3.UP
-		cam.global_transform = Transform3D(Basis.looking_at(to - from, up), from)
+		_aim(cam, view_name)
 		for i in 4:
 			await process_frame
 		var img := root.get_texture().get_image()
-		var path := out.path_join(view_name + ".png")
+		var path := _out.path_join(view_name + ".png")
 		img.save_png(path)
 		print("wrote ", path)
 	quit()
+
+
+func _read_args() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--out="):
+			_out = arg.trim_prefix("--out=")
+		elif arg.begins_with("--only="):
+			_only = arg.trim_prefix("--only=").split(",")
+		elif arg.begins_with("--fov="):
+			_hfov = arg.trim_prefix("--fov=").to_float()
+
+
+## Points the camera for one of the VIEWS.
+func _aim(cam: Camera3D, view_name: String) -> void:
+	var v: Array = VIEWS[view_name]
+	var from: Vector3 = v[0]
+	var to: Vector3 = v[1]
+	if view_name == "top":
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.size = 190.0
+	else:
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		var h: float = v[2] if v[2] > 0.0 else _hfov
+		cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(h) * 0.5) * 9.0 / 16.0))
+	var up := Vector3.FORWARD if view_name == "top" else Vector3.UP
+	cam.global_transform = Transform3D(Basis.looking_at(to - from, up), from)

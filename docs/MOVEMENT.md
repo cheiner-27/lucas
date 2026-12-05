@@ -131,7 +131,7 @@ godot --headless --path game --script res://tools/build_level.gd
 | --- | --- |
 | `core/input_frame.gd` | One physics tick of input. Devices, tests and the bot all produce these. |
 | `core/game_settings.gd` | Player preferences (autoload). |
-| `player/player.gd` | The movement state machine: GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, and GRAPPLE for the Void Tether spell. `simulate(frame, delta)` advances one tick. |
+| `player/player.gd` | The movement state machine: GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE for the Void Tether spell, and BURROW for Burrow. `simulate(frame, delta)` advances one tick. |
 | `player/movement_settings.gd` | Every movement number, with ranges and tooltips. |
 | `player/camera_rig.gd`, `player/viewmodel.gd` | Camera feel and the staff. |
 | `level/time_trial.gd` | Rings, splits, checkpoints, records. |

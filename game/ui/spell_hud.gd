@@ -237,18 +237,7 @@ func _draw_mix_menu() -> void:
 func _draw_radial(c: Vector2) -> void:
 	var depth := crafter.code.size()
 	var center := c + crafter.radial_center
-	# Earlier wheels shrink to a disc showing what was picked there.
-	var crumbs: Array[Vector2] = []
-	for offset in crafter.radial_trail:
-		crumbs.append(c + offset)
-	for i in crumbs.size():
-		var to := crumbs[i + 1] if i + 1 < crumbs.size() else center
-		draw_line(crumbs[i], to, Color(1, 1, 1, 0.3), 3.0, true)
-	for i in crumbs.size():
-		var e: int = crafter.kit[crafter.code[i]]
-		draw_circle(crumbs[i], 25.0, Color(INK, 0.92))
-		draw_arc(crumbs[i], 25.0, 0.0, TAU, 32, SpellBook.ELEMENT_COLORS[e], 2.5, true)
-		_draw_element(e, crumbs[i], 14.0)
+	_draw_radial_crumbs(c, center)
 	var outer := WHEEL_RADIUS + 14.0
 	draw_circle(center, outer, Color(0.04, 0.02, 0.1, 0.8))
 	draw_arc(center, outer, 0.0, TAU, 64, Color(1, 1, 1, 0.14), 2.0, true)
@@ -259,29 +248,7 @@ func _draw_radial(c: Vector2) -> void:
 	if crafter.radial_cursor.length() > SpellCrafter.RADIAL_PICK_DEGREES * 0.2:
 		hover = SpellCrafter.direction_slot(crafter.radial_cursor)
 	for slot in 4:
-		var p := center + DIRS[slot] * WHEEL_RADIUS * 0.64
-		if slot >= crafter.kit.size():
-			draw_arc(p, 20.0, 0.0, TAU, 24, Color(1, 1, 1, 0.12), 2.0, true)
-			continue
-		var e: int = crafter.kit[slot]
-		var col: Color = SpellBook.ELEMENT_COLORS[e]
-		var result := crafter.spell_if_added(slot)
-		var blocked := result.is_empty()
-		var hovered := hover == slot and not blocked
-		var a := 0.3 if blocked else 1.0
-		if hovered:
-			_draw_sector(center, 36.0, outer - 4.0, DIRS[slot].angle(), Color(col, 0.22))
-		var r := 22.0 * (1.18 if hovered else 1.0)
-		draw_circle(p, r, Color(INK, 0.92 * a))
-		draw_arc(p, r, 0.0, TAU, 32, Color(col, a), 2.0, true)
-		_draw_element(e, p, r * 0.6, a)
-		# Labels go under the icon, except at the top, where under would run
-		# into the middle of the wheel.
-		var label_y := p.y + r + 17.0 if slot != 0 else p.y - r - 9.0
-		if blocked:
-			_text_center(p.x, label_y, "nothing", 13, Color(UiTheme.DIM, 0.6), 3)
-		else:
-			_text_center(p.x, label_y, str(result["name"]), 15, SpellBook.color_of(result).lightened(0.2), 4)
+		_draw_radial_slot(center, outer, slot, hover)
 	draw_circle(center, 30.0 + _press_pop * 4.0, Color(INK, 0.95))
 	draw_arc(center, 30.0 + _press_pop * 4.0, 0.0, TAU, 40, Color(1, 1, 1, 0.16), 2.0, true)
 	# The picks so far, in the middle: a wheel opened back toward an earlier
@@ -301,6 +268,48 @@ func _draw_radial(c: Vector2) -> void:
 		line = "let go, then left click: %s" % str(now["name"])
 		line_col = SpellBook.color_of(now).lightened(0.3)
 	_text_center(center.x, center.y + outer + 22.0, line, 14, line_col, 3)
+
+
+## Earlier wheels shrink to a disc showing what was picked there.
+func _draw_radial_crumbs(c: Vector2, center: Vector2) -> void:
+	var crumbs: Array[Vector2] = []
+	for offset in crafter.radial_trail:
+		crumbs.append(c + offset)
+	for i in crumbs.size():
+		var to := crumbs[i + 1] if i + 1 < crumbs.size() else center
+		draw_line(crumbs[i], to, Color(1, 1, 1, 0.3), 3.0, true)
+	for i in crumbs.size():
+		var e: int = crafter.kit[crafter.code[i]]
+		draw_circle(crumbs[i], 25.0, Color(INK, 0.92))
+		draw_arc(crumbs[i], 25.0, 0.0, TAU, 32, SpellBook.ELEMENT_COLORS[e], 2.5, true)
+		_draw_element(e, crumbs[i], 14.0)
+
+
+## One of the open wheel's four picks, labelled with what it would make.
+func _draw_radial_slot(center: Vector2, outer: float, slot: int, hover: int) -> void:
+	var p := center + DIRS[slot] * WHEEL_RADIUS * 0.64
+	if slot >= crafter.kit.size():
+		draw_arc(p, 20.0, 0.0, TAU, 24, Color(1, 1, 1, 0.12), 2.0, true)
+		return
+	var e: int = crafter.kit[slot]
+	var col: Color = SpellBook.ELEMENT_COLORS[e]
+	var result := crafter.spell_if_added(slot)
+	var blocked := result.is_empty()
+	var hovered := hover == slot and not blocked
+	var a := 0.3 if blocked else 1.0
+	if hovered:
+		_draw_sector(center, 36.0, outer - 4.0, DIRS[slot].angle(), Color(col, 0.22))
+	var r := 22.0 * (1.18 if hovered else 1.0)
+	draw_circle(p, r, Color(INK, 0.92 * a))
+	draw_arc(p, r, 0.0, TAU, 32, Color(col, a), 2.0, true)
+	_draw_element(e, p, r * 0.6, a)
+	# Labels go under the icon, except at the top, where under would run into
+	# the middle of the wheel.
+	var label_y := p.y + r + 17.0 if slot != 0 else p.y - r - 9.0
+	if blocked:
+		_text_center(p.x, label_y, "nothing", 13, Color(UiTheme.DIM, 0.6), 3)
+	else:
+		_text_center(p.x, label_y, str(result["name"]), 15, SpellBook.color_of(result).lightened(0.2), 4)
 
 
 func _draw_sector(c: Vector2, r_in: float, r_out: float, mid: float, col: Color) -> void:

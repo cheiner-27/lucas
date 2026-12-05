@@ -223,22 +223,32 @@ func _update_ring_visuals() -> void:
 			continue
 		mesh.visible = true
 		if i == target:
-			var glow := 2.2 + sin(_time * 5.0) * 0.6 + _pulse * 3.0
-			mat.albedo_color = COLOR_NEXT
-			mat.emission = COLOR_NEXT
-			mat.emission_energy_multiplier = glow
-			mesh.scale = Vector3.ONE * (1.0 + sin(_time * 5.0) * 0.025)
-			label.visible = true
+			_style_next_ring(mat, mesh, label)
 		else:
-			var ahead := i - target if target >= 0 else 99
-			var alpha := 0.55 if ahead == 1 else 0.22
-			if phase == Phase.FINISHED and i == rings.size() - 1:
-				alpha = 0.5
-			mat.albedo_color = Color(COLOR_LATER, alpha)
-			mat.emission = COLOR_LATER
-			mat.emission_energy_multiplier = 0.4 if ahead == 1 else 0.1
-			mesh.scale = Vector3.ONE
-			label.visible = false
+			_style_later_ring(i, target, mat, mesh, label)
+
+
+## The ring to fly through next pulses and shows its number.
+func _style_next_ring(mat: StandardMaterial3D, mesh: MeshInstance3D, label: Label3D) -> void:
+	var glow := 2.2 + sin(_time * 5.0) * 0.6 + _pulse * 3.0
+	mat.albedo_color = COLOR_NEXT
+	mat.emission = COLOR_NEXT
+	mat.emission_energy_multiplier = glow
+	mesh.scale = Vector3.ONE * (1.0 + sin(_time * 5.0) * 0.025)
+	label.visible = true
+
+
+## Rings further on are faint, the one after the next a little less so.
+func _style_later_ring(i: int, target: int, mat: StandardMaterial3D, mesh: MeshInstance3D, label: Label3D) -> void:
+	var ahead := i - target if target >= 0 else 99
+	var alpha := 0.55 if ahead == 1 else 0.22
+	if phase == Phase.FINISHED and i == rings.size() - 1:
+		alpha = 0.5
+	mat.albedo_color = Color(COLOR_LATER, alpha)
+	mat.emission = COLOR_LATER
+	mat.emission_energy_multiplier = 0.4 if ahead == 1 else 0.1
+	mesh.scale = Vector3.ONE
+	label.visible = false
 
 
 func _build_portal() -> void:

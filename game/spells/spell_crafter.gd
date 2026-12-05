@@ -275,24 +275,31 @@ func _radial_input(event: InputEvent) -> bool:
 	if event.is_action_released(&"spell_radial"):
 		_set_menu(false) # the code stays: aim, then left click
 		return true
-	if menu_open:
-		var motion := event as InputEventMouseMotion
-		if motion:
-			if _settle <= 0.0:
-				radial_cursor += motion.screen_relative * _degrees_per_count()
-				if radial_cursor.length() >= RADIAL_PICK_DEGREES:
-					_radial_pick(direction_slot(radial_cursor))
-			return true
-		if event is InputEventJoypadButton:
-			var slot := _action_slot(event, DIRECTION_ACTIONS)
-			if slot >= 0:
-				_radial_pick(slot)
-				return true
+	if menu_open and _radial_menu_input(event):
+		return true
 	if _is_cast(event):
 		var result := create()
 		if result != Result.NONE:
 			_set_menu(false)
 		return result != Result.NONE
+	return false
+
+
+## While the wheel is open, mouse motion moves the cursor and picks once it
+## has gone far enough; a D-pad direction picks at once.
+func _radial_menu_input(event: InputEvent) -> bool:
+	var motion := event as InputEventMouseMotion
+	if motion:
+		if _settle <= 0.0:
+			radial_cursor += motion.screen_relative * _degrees_per_count()
+			if radial_cursor.length() >= RADIAL_PICK_DEGREES:
+				_radial_pick(direction_slot(radial_cursor))
+		return true
+	if event is InputEventJoypadButton:
+		var slot := _action_slot(event, DIRECTION_ACTIONS)
+		if slot >= 0:
+			_radial_pick(slot)
+			return true
 	return false
 
 
