@@ -1,6 +1,6 @@
 class_name SwarmHud
 extends PanelContainer
-## The swarm sandbox readout (top right): how many enemies there are, what
+## The swarm readout (top right, F3): how many enemies there are, what
 ## they cost each frame, and the keys that change the count.
 
 var swarm: EnemySwarm

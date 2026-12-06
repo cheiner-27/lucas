@@ -46,6 +46,8 @@ func _ready() -> void:
 		test_eclipse_step_to_floor, test_eclipse_step_onto_ledge, test_eclipse_step_never_inside_walls,
 		test_spell_stays_in_hand, test_quake_on_ground, test_quake_slam_from_air,
 		test_swarm_goes_around_walls, test_swarm_keeps_spacing, test_swarm_damage,
+		test_swarm_jumps_low_wall, test_swarm_climbs_to_you, test_swarm_drops_off_ledge, test_swarm_finds_way_down,
+		test_health_hits_and_breaks, test_run_stages,
 		test_fireball_hits_swarm, test_sunlance_pierces_a_line, test_quake_blast_hits_swarm, test_black_hole_pulls_swarm,
 		test_updraft_throws_you_up, test_blast_jump_throws_and_hurts, test_steam_jet_flies_and_scalds,
 		test_meteor_dive_lands_on_target, test_stone_spring_launches_and_leaves_a_pillar, test_burrow_travels_untouchable,
@@ -1493,6 +1495,172 @@ func test_swarm_damage() -> void:
 	for k in swarm.count:
 		farthest = maxf(farthest, Vector2(swarm.position_of(k).x, swarm.position_of(k).z + 10.0).length())
 	check(farthest < 1.5, "a pull should drag enemies in, farthest now %.2f m" % farthest)
+
+
+## A swarm chasing the wizard over the solid boxes in the test world.
+func _swarm_level(walk: Rect2) -> EnemySwarm:
+	var swarm := EnemySwarm.new()
+	swarm.settings = EnemySettings.new()
+	swarm.spawning = false
+	swarm.target = player
+	world.add_child(swarm)
+	swarm.setup_level(walk, world, 1.0)
+	return swarm
+
+
+## How many enemies are within `reach` of the wizard, on the wizard's level.
+func _swarm_near(swarm: EnemySwarm, reach: float) -> int:
+	var n := 0
+	for k in swarm.count:
+		var p := swarm.position_of(k)
+		if Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length() < reach \
+				and absf(p.y - player.global_position.y) < 1.0:
+			n += 1
+	return n
+
+
+func test_swarm_jumps_low_wall() -> void:
+	_floor()
+	_box(Vector3(0, 0.75, 0), Vector3(100, 1.5, 1)) # wall to wall: no way round
+	_place(Vector3(0, 0, 12))
+	await _settle()
+	var swarm := _swarm_level(Rect2(-20.0, -20.0, 40.0, 40.0))
+	for i in 12:
+		swarm.add_at(Vector3(-3.0 + i * 0.5, 0.0, -12.0))
+	var inside := 0
+	var over := 0
+	for i in roundi(8.0 / TICK):
+		await _tick()
+		for k in swarm.count:
+			var p := swarm.position_of(k)
+			if absf(p.z) < 0.45 and p.y < 1.4:
+				inside += 1
+			if p.y > 1.5:
+				over += 1
+	check(_swarm_near(swarm, 6.0) >= 9, "enemies should jump the low wall, %d of 12 reached the wizard" % _swarm_near(swarm, 6.0))
+	check(over > 0, "they should go over the wall, not through it")
+	check(inside == 0, "no enemy should ever stand inside the wall, saw %d" % inside)
+
+
+func test_swarm_climbs_to_you() -> void:
+	_floor()
+	_box(Vector3(0, 2.5, 0), Vector3(8, 5, 8)) # too high to jump
+	_place(Vector3(0, 5, 0))
+	await _settle()
+	var swarm := _swarm_level(Rect2(-20.0, -20.0, 40.0, 40.0))
+	for i in 12:
+		var a := i * TAU / 12.0
+		swarm.add_at(Vector3(cos(a), 0.0, sin(a)) * 14.0)
+	var t := 0.0
+	while t < 10.0 and swarm.touches == 0:
+		await _tick()
+		t += TICK
+	check(swarm.touches > 0, "enemies should climb the 5 m deck and reach the wizard on it")
+	check(_swarm_near(swarm, 6.0) >= 1, "some should be up on the deck")
+
+
+func test_swarm_drops_off_ledge() -> void:
+	_floor()
+	_box(Vector3(0, 2, -10), Vector3(10, 4, 10))
+	_place(Vector3(0, 0, 10))
+	await _settle()
+	var swarm := _swarm_level(Rect2(-20.0, -20.0, 40.0, 40.0))
+	for i in 10:
+		swarm.add_at(Vector3(-3.0 + i * 0.6, 4.0, -10.0))
+	check(swarm.count == 10 and swarm.position_of(0).y > 3.9, "enemies should start up on the deck")
+	await _seconds(8.0)
+	check(_swarm_near(swarm, 6.0) >= 8, "enemies should drop off the deck and reach the wizard, %d of 10 did" % _swarm_near(swarm, 6.0))
+
+
+func test_swarm_finds_way_down() -> void:
+	# A slab over the wizard's head, open only at its far end: the enemies on
+	# it have to walk away from the wizard to get down.
+	_floor()
+	_box(Vector3(0, 5.5, -4), Vector3(40, 1, 30))
+	_place(Vector3(0, 0, -8))
+	await _settle()
+	var swarm := _swarm_level(Rect2(-12.0, -16.0, 24.0, 36.0))
+	for i in 10:
+		swarm.add_at(Vector3(-3.0 + i * 0.6, 6.0, -8.0))
+	check(swarm.count == 10 and swarm.position_of(0).y > 5.9, "enemies should start on the slab")
+	var inside := 0
+	for i in roundi(14.0 / TICK):
+		await _tick()
+		if i % 10 == 0:
+			for k in swarm.count:
+				var p := swarm.position_of(k)
+				if p.z < 10.5 and p.y > 0.5 and p.y < 5.9:
+					inside += 1
+	check(_swarm_near(swarm, 4.0) >= 7, "enemies should go round by the gap and reach the wizard below, %d of 10 did" % _swarm_near(swarm, 4.0))
+	check(inside == 0, "no enemy should pass through the slab, saw %d" % inside)
+
+
+func test_health_hits_and_breaks() -> void:
+	var health := PlayerHealth.new()
+	health.max_health = 100.0
+	health.invulnerability = 0.5
+	world.add_child(health)
+	health.reset()
+	var died := [0]
+	health.died.connect(func() -> void: died[0] += 1)
+	check(health.damage(3.0) and health.health == 97.0, "a hit should take its damage, health %.1f" % health.health)
+	check(not health.damage(3.0), "a second hit straight after should be ignored")
+	await _seconds(0.6)
+	check(health.damage(3.0) and health.health == 94.0, "after the break hits land again, health %.1f" % health.health)
+	health.paused = true
+	await _seconds(0.6)
+	check(not health.damage(3.0), "nothing should hurt while paused")
+	health.paused = false
+	health.heal(50.0)
+	check(health.health == 100.0, "healing should stop at full, health %.1f" % health.health)
+	check(health.damage(150.0) and health.is_dead() and died[0] == 1, "a big hit should kill")
+	health.heal(10.0)
+	check(health.health == 0.0 and not health.damage(1.0) and died[0] == 1, "the dead stay dead until reset")
+	health.reset()
+	check(health.health == 100.0 and not health.is_dead(), "reset should bring back full health")
+
+
+func test_run_stages() -> void:
+	var main: Node = load("res://arena.tscn").instantiate()
+	main.set("show_click_overlay", false)
+	world.add_child(main)
+	await _tick(2)
+	var run: RunDirector = main.get("run")
+	var swarm: EnemySwarm = main.get_node("Swarm")
+	var hero: Player = main.get_node("Player")
+	hero.input_provider = ScriptedInput.new().next_frame
+	run.settings = run.settings.duplicate() as RunSettings
+	run.settings.clear_pause = 0.2
+	var full := run.health.max_health
+	check(run.stage() == RunDirector.Stage.SURVIVE and run.state == RunDirector.State.PLAYING and run.health.health == full,
+			"the run should start on stage 1 at full health")
+	# An enemy touching you takes a little health, once per break.
+	swarm.spawning = false
+	swarm.clear()
+	swarm.add_at(hero.global_position + Vector3(0.4, 0.0, 0.0))
+	await _seconds(0.3)
+	near(run.health.health, full - swarm.settings.contact_damage, 0.01, "health after a touch")
+	run.stage_time = run.settings.survive_seconds
+	await _tick(2)
+	check(run.state == RunDirector.State.CLEARED and swarm.count == 0, "surviving the clock should clear stage 1")
+	await _seconds(0.3)
+	check(run.stage() == RunDirector.Stage.RACE and int(main.get_node("Arena").get("layout")) == 1, "stage 2 should be the race in the spiral")
+	check(hero.global_position.y > 30.0, "the race should start at the top of the spiral, at %s" % hero.global_position)
+	hero.teleport(Transform3D(Basis.IDENTITY, Vector3(-15.5, 0.05, -36.0)))
+	await _tick(2)
+	check(run.state == RunDirector.State.CLEARED, "leaving the bottom should clear the race")
+	await _seconds(0.3)
+	check(run.stage() == RunDirector.Stage.KILL and int(main.get_node("Arena").get("layout")) == 0, "stage 3 should be back in the arena")
+	swarm.kills += run.settings.kill_target
+	await _tick(2)
+	check(run.state == RunDirector.State.WON and not run.accepts_input(), "enough kills should win the run")
+	run.restart()
+	await _tick(2)
+	check(run.stage() == RunDirector.Stage.SURVIVE and run.state == RunDirector.State.PLAYING and run.health.health == full,
+			"restarting should go back to stage 1 at full health")
+	run.health.damage(full * 2.0)
+	await _tick(1)
+	check(run.state == RunDirector.State.FAILED and not run.accepts_input(), "dying should end the run")
 
 
 func test_fireball_hits_swarm() -> void:

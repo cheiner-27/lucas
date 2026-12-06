@@ -2,22 +2,21 @@
 
 A wizard bullet heaven with slick movement: a first-person roguelite where you buildcraft spells across five schools of magic and clear screens full of enemies, moving like Mirror's Edge.
 
-This repository currently holds the **movement prototype**: a sky-island playground with a nine-ring time trial built around sprinting, sliding, wall running, double jumping, blinking and mantling. On top of it sit three **spell crafting input prototypes**, and a proposed spell list for review whose 21 spells all work, from a grapple and a teleport to whirlpools, turrets and chain explosions ([docs/SPELLS.md](docs/SPELLS.md)). A **swarm sandbox** puts hundreds of enemies in an arena to see how the game runs with them ([docs/SWARM.md](docs/SWARM.md)). It is made in **Godot 4.7** (why: [docs/ENGINE.md](docs/ENGINE.md)) and also runs on Godot 4.5.
+This repository currently holds the **movement prototype**: a surf map in the sky, with a hub of practice pieces and four stages of surf ramps, angled walls and drops timed as one run, built around surfing, sprinting, sliding, wall running, double jumping, blinking and mantling. On top of it sit three **spell crafting input prototypes**, and a proposed spell list for review whose 21 spells all work, from a grapple and a teleport to whirlpools, turrets and chain explosions ([docs/SPELLS.md](docs/SPELLS.md)). A **combat run** is a first cut of the core loop: three stages on one health bar, surviving 60 seconds in an arena, racing down a spiral hallway, then killing 120 enemies, with enemies that jump, climb and drop to reach you ([docs/SWARM.md](docs/SWARM.md)). It is made in **Godot 4.7** (why: [docs/ENGINE.md](docs/ENGINE.md)) and also runs on Godot 4.5.
 
 ## Play it
 
 1. Install [Godot 4.7.2](https://godotengine.org/download) (standard build).
 2. Open `game/project.godot` and press **F5**.
-3. Click to capture the mouse. WASD, Space, Shift, Ctrl or C, and E to blink. F1 opens live tuning. Spells: the keys are shown at the bottom left, F2 switches between the three crafting prototypes, and Esc picks your kit. The Esc menu also switches between the time trial and the swarm sandbox.
+3. Click to capture the mouse. WASD, Space, Shift, Ctrl or C, and E to blink. F1 opens live tuning. Spells: the keys are shown at the bottom left, F2 switches between the three crafting prototypes, and Esc picks your kit. The Esc menu also switches between the surf time trial and the combat run.
 
-Controls, every move, tuning and tests: [docs/MOVEMENT.md](docs/MOVEMENT.md). Spell crafting: [docs/SPELLS.md](docs/SPELLS.md). Swarm sandbox and performance: [docs/SWARM.md](docs/SWARM.md).
+Controls, every move, tuning and tests: [docs/MOVEMENT.md](docs/MOVEMENT.md). Spell crafting: [docs/SPELLS.md](docs/SPELLS.md). Combat run, enemies and performance: [docs/SWARM.md](docs/SWARM.md).
 
 ## Check it
 
 ```sh
 godot --headless --path game --import                                       # once per fresh clone (the editor does this for you)
-godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 71 movement, spell and swarm tests
-godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn    # a bot runs the whole course
+godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 80 movement, spell, swarm and run tests
 godot --headless --path game --fixed-fps 120 res://tests/swarm_bench.tscn   # what 100 to 2000 enemies cost
 ```
 
@@ -27,6 +26,6 @@ Every function stays at or under cyclomatic complexity 12 and cognitive complexi
 
 ```
 game/      Godot project (player, spells, enemies, levels, UI, audio, shaders, tests, tools)
-docs/      Engine decision, movement guide, spell crafting and the swarm sandbox
+docs/      Engine decision, movement guide, spell crafting and the combat run
 build/     Export output (ignored by git)
 ```

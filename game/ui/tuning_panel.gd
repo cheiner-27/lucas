@@ -1,7 +1,7 @@
 class_name TuningPanel
 extends PanelContainer
 ## Live tuning (F1), one page per settings resource: Movement, Spells, and
-## Enemies in the swarm sandbox. Buttons along the top switch pages. Every
+## Enemies and Run in the combat run. Buttons along the top switch pages. Every
 ## exported range gets a slider, grouped like the inspector. Changes apply
 ## instantly, so you can keep running (WASD still works) while you drag.
 ## "Copy .tres" puts the page's changed values on the clipboard in the format

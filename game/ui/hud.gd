@@ -106,7 +106,7 @@ func _process(delta: float) -> void:
 
 
 func _update_texts() -> void:
-	# A level without rings (the swarm sandbox) has no run to time.
+	# A level without rings (the combat run) has no run to time.
 	var racing := not trial.rings.is_empty()
 	_timer.visible = racing
 	_progress.visible = racing

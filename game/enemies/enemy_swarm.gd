@@ -4,11 +4,10 @@ extends Node3D
 ## body or script per enemy.
 ##
 ## - Their state lives in packed arrays; the first `count` entries are alive.
-## - A flow field steers everyone around obstacles toward the player: a grid
-##   of 2 m cells holding the walking distance to the player's cell, rebuilt a
-##   slice per physics tick, with each cell's direction taken from the slope of
-##   those distances.
-## - A finer 0.5 m grid of solid cells keeps enemies out of obstacles.
+## - SwarmNav knows the level in 3D: the floors in every 0.5 m column, which
+##   they walk on, step up, drop off, jump onto and climb up to, and a flow
+##   field over a coarser graph of those floors that steers everyone toward
+##   the player, over and around whatever is in the way.
 ## - A spatial hash (enemies sorted by cell) keeps them apart and answers the
 ##   hit tests spells make.
 ## - One MultiMesh draws them all in a single batch.
@@ -26,17 +25,22 @@ signal touched_player
 const CAPACITY := 4096
 const INDEX_BITS := 12
 const INDEX_MASK := CAPACITY - 1
+## Flow field node size for setup() and the default for setup_level().
 const FLOW_CELL := 2.0
-## Flow field cells handled per physics tick while a new field is being built.
-const FLOW_BUDGET := 600
-## The flow field is rebuilt at most this often (seconds).
-const FLOW_INTERVAL := 0.3
-const SOLID_CELL := 0.5
 ## Spatial hash cell. At least the largest spacing, so neighbors are always
 ## within the surrounding 3 x 3 cells.
 const HASH_CELL := 1.5
 const RADIUS := 0.45
 const GRAVITY := 24.0
+## Standing this close above a floor counts as on it.
+const AIR_EPS := 0.02
+## Walking off something this much lower (a ramp, stairs) keeps you on the
+## ground; more and you fall.
+const STEP_DOWN := 0.7
+## How far ahead an enemy looks for the top of a wall it wants to go up.
+const WALL_PROBE := 0.6
+## A climb carries on this long after the wall was last in the way.
+const CLIMB_HOLD := 0.15
 ## Within this distance enemies head straight for the player.
 const DIRECT_RANGE := 6.0
 ## Bodies closer than this are pushed straight apart (half the overlap each
@@ -44,6 +48,10 @@ const DIRECT_RANGE := 6.0
 const MIN_GAP := 0.8
 const BODY_COLOR := Color(0.6, 0.36, 0.9)
 const PUFFS := 160
+## Enemies only appear on floors within this height of you.
+## Enemies only appear on floors no more than this far below you, or above.
+const SPAWN_BELOW := 14.0
+const SPAWN_ABOVE := 5.0
 const COUNT_STEPS: Array[int] = [0, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 4000]
 
 ## The node enemies chase: the player.
@@ -78,38 +86,33 @@ var _flash := PackedFloat32Array()
 var _touch := PackedFloat32Array()
 var _cos := PackedFloat32Array()
 var _sin := PackedFloat32Array()
+## Seconds of climbing left (0 when not climbing).
+var _climb := PackedFloat32Array()
 var _slice := 0
 var _groups := 4
 
-# Flow field. The grid has a blocked border one cell wide, so neighbor
-# lookups never need bounds checks.
-var _cols := 0
-var _rows := 0
-var _flow_origin := Vector2.ZERO
-var _blocked := PackedByteArray()
-var _flow := PackedVector2Array()
-var _next_flow := PackedVector2Array()
-var _dist := PackedInt32Array()
-var _queue := PackedInt32Array()
-var _q_head := 0
-var _q_tail := 0
-var _dir_next := 0
-## 0 idle, 1 searching distances, 2 working out directions.
-var _phase := 0
-var _flow_cell := -1
-var _flow_wait := 0.0
+## The level's floors, walls and flow field.
+var nav := SwarmNav.new()
 var _flow_usec := 0
-## Per neighbor: index offset, the two straight cells a diagonal step passes
-## (so it can't cut a corner), and its unit direction.
-var _dn := PackedInt32Array()
-var _da := PackedInt32Array()
-var _db := PackedInt32Array()
-var _ux := PackedFloat32Array()
-var _uz := PackedFloat32Array()
-
-var _scols := 0
-var _srows := 0
-var _solid := PackedByteArray()
+# The parts of nav read every step, kept here: reading another object's
+# properties is slower than reading your own. The flow arrays are taken
+# again each time a field is finished.
+var _grid_x := 0.0
+var _grid_z := 0.0
+var _grid_cols := 0
+var _grid_rows := 0
+var _floor_count := PackedByteArray()
+var _floor_y := PackedFloat32Array()
+var _ceil_y := PackedFloat32Array()
+var _floor_node := PackedInt32Array()
+var _flow := PackedVector2Array()
+var _flow_up := PackedByteArray()
+var _dist := PackedInt32Array()
+# Settings read every step, copied at the start of each group's move.
+var _speed := 0.0
+var _accel := 0.0
+var _push_k := 0.0
+var _contact_sq := 0.0
 
 var _hcols := 0
 var _hrows := 0
@@ -146,6 +149,7 @@ func _init() -> void:
 	_touch.resize(CAPACITY)
 	_cos.resize(CAPACITY)
 	_sin.resize(CAPACITY)
+	_climb.resize(CAPACITY)
 	_puff_pos.resize(PUFFS)
 	_puff_age.resize(PUFFS)
 	_puff_age.fill(99.0)
@@ -155,71 +159,73 @@ func _ready() -> void:
 	if settings == null:
 		settings = EnemySettings.new()
 	_build_drawing()
-	if _cols == 0:
+	if nav.node_count == 0:
 		setup(_bounds, [])
 
 
-## Build the grids for an arena: `walk` is where enemies may walk (XZ, meters)
-## and `obstacles` the footprints they go around.
+## A flat arena: ground across `walk` (XZ, meters) and `obstacles`, tall
+## footprints that enemies go around (too tall to climb).
 func setup(walk: Rect2, obstacles: Array[Rect2]) -> void:
-	_bounds = walk
-	_cols = ceili(walk.size.x / FLOW_CELL) + 2
-	_rows = ceili(walk.size.y / FLOW_CELL) + 2
-	_flow_origin = walk.position - Vector2(FLOW_CELL, FLOW_CELL)
-	var cells := _cols * _rows
-	_blocked.resize(cells)
-	_blocked.fill(0)
-	for x in _cols:
-		_blocked[x] = 1
-		_blocked[(_rows - 1) * _cols + x] = 1
-	for z in _rows:
-		_blocked[z * _cols] = 1
-		_blocked[z * _cols + _cols - 1] = 1
-	_dist.resize(cells)
-	_queue.resize(cells)
-	_flow.resize(cells)
-	_flow.fill(Vector2.ZERO)
-	_next_flow.resize(cells)
-	_scols = ceili(walk.size.x / SOLID_CELL)
-	_srows = ceili(walk.size.y / SOLID_CELL)
-	_solid.resize(_scols * _srows)
-	_solid.fill(0)
+	var c := walk.get_center()
+	var xforms: Array[Transform3D] = [Transform3D(Basis(), Vector3(c.x, -0.5, c.y))]
+	var halves := PackedVector3Array([Vector3(walk.size.x * 0.5 + 1.0, 0.5, walk.size.y * 0.5 + 1.0)])
 	for r in obstacles:
-		_solid = _mark(r.grow(RADIUS), _solid, _bounds.position, _scols, _srows, SOLID_CELL, false)
-		_blocked = _mark(r.grow(RADIUS), _blocked, _flow_origin, _cols, _rows, FLOW_CELL, true)
-	var c := _cols
-	_dn = PackedInt32Array([1, -1, c, -c, c + 1, -c + 1, c - 1, -c - 1])
-	_da = PackedInt32Array([0, 0, 0, 0, 1, 1, -1, -1])
-	_db = PackedInt32Array([0, 0, 0, 0, c, -c, c, -c])
-	var d := 0.70710678
-	_ux = PackedFloat32Array([1.0, -1.0, 0.0, 0.0, d, d, -d, -d])
-	_uz = PackedFloat32Array([0.0, 0.0, 1.0, -1.0, d, -d, d, -d])
+		var rc := r.get_center()
+		xforms.append(Transform3D(Basis(), Vector3(rc.x, 50.0, rc.y)))
+		halves.append(Vector3(r.size.x * 0.5, 50.0, r.size.y * 0.5))
+	setup_solids(walk, xforms, halves, FLOW_CELL)
+
+
+## A level built from box colliders (at any angle) under `root`: their tops
+## are floors, their sides walls. `walk` (XZ, meters) bounds where enemies go;
+## `coarse` is the flow field's node size (smaller for tight halls).
+func setup_level(walk: Rect2, root: Node, coarse := FLOW_CELL) -> void:
+	var xforms: Array[Transform3D] = []
+	var halves := PackedVector3Array()
+	_collect_boxes(root, xforms, halves)
+	setup_solids(walk, xforms, halves, coarse)
+
+
+## Build the navigation from solid boxes: transforms and half sizes.
+func setup_solids(walk: Rect2, xforms: Array[Transform3D], halves: PackedVector3Array, coarse: float) -> void:
+	var built := SwarmNav.new()
+	if settings:
+		built.jump_height = settings.jump_height
+		built.climb_height = settings.climb_height
+		built.climb_speed = settings.climb_speed
+	built.build(walk, xforms, halves, coarse, RADIUS)
+	use_nav(built, walk)
+
+
+## Switch to navigation built before (it takes a moment to build: the combat
+## run keeps one per layout). Its flow field starts over.
+func use_nav(built: SwarmNav, walk: Rect2) -> void:
+	nav = built
+	nav.reset_field()
+	_bounds = walk
+	_grid_x = nav.origin.x
+	_grid_z = nav.origin.y
+	_grid_cols = nav.cols
+	_grid_rows = nav.rows
+	_floor_count = nav.floor_count
+	_floor_y = nav.floor_y
+	_ceil_y = nav.ceil_y
+	_floor_node = nav.floor_node
+	_take_field()
 	_hcols = ceili(walk.size.x / HASH_CELL)
 	_hrows = ceili(walk.size.y / HASH_CELL)
 	_cell_start.resize(_hcols * _hrows)
 	_cell_end.resize(_hcols * _hrows)
-	_phase = 0
-	_flow_cell = -1
 	_hash_dirty = true
 
 
-## Mark the grid cells `r` covers, for a grid whose corner is at `origin`.
-## Path cells count only if their center is inside, so a gap narrower than a
-## cell stays open; solid cells count if `r` touches them at all. The grid is
-## handed back because packed arrays are copied on write.
-func _mark(r: Rect2, grid: PackedByteArray, origin: Vector2, cols: int, rows: int, cell: float, by_center: bool) -> PackedByteArray:
-	var lo_x := (r.position.x - origin.x) / cell
-	var hi_x := (r.end.x - origin.x) / cell
-	var lo_z := (r.position.y - origin.y) / cell
-	var hi_z := (r.end.y - origin.y) / cell
-	var x0 := ceili(lo_x - 0.5) if by_center else floori(lo_x)
-	var x1 := floori(hi_x - 0.5) if by_center else floori(hi_x)
-	var z0 := ceili(lo_z - 0.5) if by_center else floori(lo_z)
-	var z1 := floori(hi_z - 0.5) if by_center else floori(hi_z)
-	for z in range(maxi(z0, 0), mini(z1, rows - 1) + 1):
-		for x in range(maxi(x0, 0), mini(x1, cols - 1) + 1):
-			grid[z * cols + x] = 1
-	return grid
+func _collect_boxes(node: Node, xforms: Array[Transform3D], halves: PackedVector3Array) -> void:
+	for child in node.get_children():
+		var cs := child as CollisionShape3D
+		if cs and cs.shape is BoxShape3D and not cs.disabled:
+			xforms.append(cs.global_transform)
+			halves.append((cs.shape as BoxShape3D).size * 0.5)
+		_collect_boxes(child, xforms, halves)
 
 
 # --- Per tick -------------------------------------------------------------------
@@ -288,20 +294,26 @@ func spawn_now(n: int) -> int:
 ## Add one enemy at a given spot (tests, scripted waves). False if full or
 ## the spot is inside an obstacle.
 func add_at(at: Vector3) -> bool:
-	if count >= CAPACITY or _is_solid(at.x, at.z):
+	var f := nav.support(nav.cell_of(at.x, at.z), at.y, SwarmNav.STEP)
+	if count >= CAPACITY or f < 0:
 		return false
+	_place(Vector3(at.x, maxf(at.y, nav.floor_y[f]), at.z))
+	return true
+
+
+func _place(at: Vector3) -> void:
 	var i := count
 	count += 1
-	_pos[i] = Vector3(at.x, maxf(at.y, 0.0), at.z)
-	_prev[i] = _pos[i]
+	_pos[i] = at
+	_prev[i] = at
 	_vel[i] = Vector3.ZERO
 	_hp[i] = settings.health
 	_flash[i] = 0.0
 	_touch[i] = 0.0
+	_climb[i] = 0.0
 	_cos[i] = 1.0
 	_sin[i] = 0.0
 	_hash_dirty = true
-	return true
 
 
 ## Where enemy `i` is (tests).
@@ -345,7 +357,12 @@ func _tick_slow_zones(delta: float) -> void:
 			_zones -= 1
 
 
-func clear() -> void:
+## Remove every enemy, each with a puff of smoke if `puff` (as many as the
+## puffs go round).
+func clear(puff := false) -> void:
+	if puff:
+		for i in mini(count, PUFFS):
+			_puff(_pos[i])
 	count = 0
 	_hash_dirty = true
 
@@ -391,19 +408,11 @@ func _spawn_one() -> bool:
 		var d := _rng.randf_range(settings.spawn_distance_min, settings.spawn_distance_max)
 		var x := c.x + cos(angle) * d
 		var z := c.z + sin(angle) * d
-		if not _bounds.has_point(Vector2(x, z)) or _is_solid(x, z):
+		# On the floor there nearest your height, if it leads to you.
+		var f := nav.floor_near(x, z, c.y) if _bounds.has_point(Vector2(x, z)) else -1
+		if f < 0 or nav.floor_y[f] < c.y - SPAWN_BELOW or nav.floor_y[f] > c.y + SPAWN_ABOVE:
 			continue
-		var i := count
-		count += 1
-		_pos[i] = Vector3(x, 0.0, z)
-		_prev[i] = _pos[i]
-		_vel[i] = Vector3.ZERO
-		_hp[i] = settings.health
-		_flash[i] = 0.0
-		_touch[i] = 0.0
-		_cos[i] = 1.0
-		_sin[i] = 0.0
-		_hash_dirty = true
+		_place(Vector3(x, nav.floor_y[f], z))
 		return true
 	return false
 
@@ -414,82 +423,229 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var tp := target.global_position
 	var goal := goal_position()
-	var px := goal.x
-	var pz := goal.z
 	var can_touch := _can_touch_target()
-	var speed := settings.speed
-	var accel := settings.accel * dt
-	var spacing := settings.spacing
-	var push_k := settings.separation
-	var contact_sq := settings.contact_range * settings.contact_range
-	var direct_sq := DIRECT_RANGE * DIRECT_RANGE
+	var fallen := PackedInt32Array()
 	var ox := _bounds.position.x
 	var oz := _bounds.position.y
-	var ex := _bounds.end.x
-	var ez := _bounds.end.y
-	var fox := _flow_origin.x
-	var foz := _flow_origin.y
-	var inv_flow := 1.0 / FLOW_CELL
-	var inv_solid := 1.0 / SOLID_CELL
-	var flow := _flow
-	var solid := _solid
-	var cols := _cols
-	var scols := _scols
-	var srows := _srows
+	var spacing := settings.spacing
+	var kill_y := nav.kill_y
+	var cull_y := tp.y + settings.cull_above if settings.cull_above > 0.0 else INF
+	_speed = settings.speed
+	_accel = settings.accel * dt
+	_push_k = settings.separation
+	_contact_sq = settings.contact_range * settings.contact_range
 	for i in range(first, count, groups):
 		var p := _pos[i]
 		_prev[i] = p
-		var dx := px - p.x
-		var dz := pz - p.z
-		var d2 := dx * dx + dz * dz
-		var want_x := 0.0
-		var want_z := 0.0
-		if d2 < contact_sq * 0.6:
-			pass # close enough: hold position
-		elif d2 < direct_sq:
-			var inv := 1.0 / sqrt(d2)
-			want_x = dx * inv
-			want_z = dz * inv
-		else:
-			var f := flow[int((p.z - foz) * inv_flow) * cols + int((p.x - fox) * inv_flow)]
-			want_x = f.x
-			want_z = f.y
+		var f := _floor_under(p.x, p.y, p.z)
+		var want := _want(p, f, goal)
 		var sep := _separation(p, spacing, ox, oz)
-		var nv := _new_velocity(p, _vel[i], want_x, want_z, sep, push_k, speed, accel, dt)
-		var vx := nv.x
-		var vz := nv.z
-		var nx := clampf(p.x + vx * dt + sep.z, ox, ex)
-		var nz := clampf(p.z + vz * dt + sep.w, oz, ez)
-		if solid[clampi(int((nz - oz) * inv_solid), 0, srows - 1) * scols + clampi(int((nx - ox) * inv_solid), 0, scols - 1)]:
-			var slid := _slide_off_solid(p, nx, nz, vx, vz)
-			nx = slid.x
-			nz = slid.y
-			vx = slid.z
-			vz = slid.w
-		_pos[i] = Vector3(nx, nv.w, nz)
-		_vel[i] = Vector3(vx, nv.y, vz)
-		# Face the way they walk, or the player when standing still.
-		var fx := vx
-		var fz := vz
-		if fx * fx + fz * fz < 0.25:
-			fx = dx
-			fz = dz
-		var fl := sqrt(fx * fx + fz * fz)
-		if fl > 0.0001:
-			_cos[i] = -fz / fl
-			_sin[i] = -fx / fl
+		var np := _advance(i, p, f, want, sep, dt)
+		if np.y < kill_y or np.y > cull_y:
+			fallen.append(i)
+			continue
+		_pos[i] = np
+		_face(i, goal.x - np.x, goal.z - np.z)
 		_flash[i] = maxf(_flash[i] - dt * 6.0, 0.0)
-		var touch := _touch[i] - dt
-		var tx := tp.x - p.x
-		var tz := tp.z - p.z
-		if can_touch and touch <= 0.0 and tx * tx + tz * tz < contact_sq and absf(p.y - tp.y) < 1.6:
-			touch = 1.0
-			touches += 1
-			touched_player.emit()
-		_touch[i] = touch
+		_check_touch(i, np, tp, can_touch, dt)
+	for k in range(fallen.size() - 1, -1, -1):
+		_remove(fallen[k], false)
 	var used := Time.get_ticks_usec() - t0
 	sim_ms = lerpf(sim_ms, used / 1000.0, 0.05)
 	_count_stat("sim", used)
+
+
+## The floor (see SwarmNav) at (x, z) under height y, standing on it
+## included, or -1.
+func _floor_under(x: float, y: float, z: float) -> int:
+	var cx := floori((x - _grid_x) * 2.0) # 1 / SwarmNav.FINE
+	var cz := floori((z - _grid_z) * 2.0)
+	if cx < 0 or cz < 0 or cx >= _grid_cols or cz >= _grid_rows:
+		return -1
+	var base := (cz * _grid_cols + cx) * SwarmNav.LAYERS
+	var found := -1
+	for k in _floor_count[cz * _grid_cols + cx]:
+		if _floor_y[base + k] > y + AIR_EPS:
+			break
+		found = base + k
+	return found
+
+
+## Which way an enemy at p, above floor f, wants to go, as (x, z, up):
+## straight at the goal when close and about level with it, else along the
+## flow field; nowhere once touching. `up` is 1 when the way on is up a wall
+## (jump or climb).
+func _want(p: Vector3, f: int, goal: Vector3) -> Vector3:
+	var dx := goal.x - p.x
+	var dz := goal.z - p.z
+	var dy := goal.y - p.y
+	var d2 := dx * dx + dz * dz
+	if d2 < _contact_sq * 0.6 and absf(dy) < 1.5:
+		return Vector3.ZERO
+	var node := -1
+	if f >= 0 and (d2 > DIRECT_RANGE * DIRECT_RANGE or dy > 2.5 or dy < -1.5):
+		node = _floor_node[f]
+	if node < 0 or _dist[node] <= 0:
+		var inv := 1.0 / sqrt(maxf(d2, 0.0001))
+		return Vector3(dx * inv, dz * inv, 1.0 if dy > SwarmNav.STEP else 0.0)
+	var dir := _flow[node]
+	return Vector3(dir.x, dir.y, _flow_up[node])
+
+
+## Move enemy i one step from p (above floor f): steer on the ground, walk
+## (up steps, down slopes, along walls), jump or climb where it wants to go
+## up a wall, fall through the air. Returns where it ends up; keeps its new
+## velocity.
+func _advance(i: int, p: Vector3, f: int, want: Vector3, sep: Vector4, dt: float) -> Vector3:
+	var v := _vel[i]
+	var grounded := f >= 0 and _climb[i] <= 0.0 and v.y <= 0.0 and p.y <= _floor_y[f] + AIR_EPS
+	if grounded:
+		v = _steer(p, v, want, sep, dt)
+	var moved := _walk(p, v, sep, dt, grounded)
+	var flags := int(moved.w)
+	var np := Vector3(moved.x, moved.y, moved.z)
+	# Walls stop you on the ground; in the air you keep pushing at them.
+	if grounded and flags & 1:
+		v.x = 0.0
+	if grounded and flags & 2:
+		v.z = 0.0
+	if flags & 3 == 0:
+		_climb[i] = 0.0
+	elif want.z > 0.0 and (grounded or _climb[i] > 0.0):
+		v = _go_up(i, p, f, want, v, grounded)
+	if _climb[i] > 0.0:
+		_climb[i] -= dt
+		np.y += settings.climb_speed * dt
+		v.y = 0.0
+	elif not (grounded and flags & 4) or v.y > 0.0:
+		var vertical := _fall(np, v.y, dt)
+		np.y += vertical.x
+		v.y = vertical.y
+	_vel[i] = v
+	return np
+
+
+## Steer toward `want` at full speed (slower in slow zones), plus the push
+## from the neighbors in `sep`, changing velocity by at most settings.accel.
+func _steer(p: Vector3, v: Vector3, want: Vector3, sep: Vector4, dt: float) -> Vector3:
+	var spd := _speed
+	for k in _zones:
+		var sx := p.x - _slow[k * 5]
+		var sz := p.z - _slow[k * 5 + 1]
+		if sx * sx + sz * sz < _slow[k * 5 + 2]:
+			spd *= _slow[k * 5 + 3]
+	var accel := _accel
+	var gx := want.x * spd + sep.x * _push_k - v.x
+	var gz := want.y * spd + sep.y * _push_k - v.z
+	var g2 := gx * gx + gz * gz
+	if g2 > accel * accel:
+		var gs := accel / sqrt(g2)
+		gx *= gs
+		gz *= gs
+	return Vector3(v.x + gx, v.y, v.z + gz)
+
+
+## Step from p by velocity v (plus the overlap fix in sep), as (x, y, z,
+## flags): 1 if a wall stopped the x move, 2 if it stopped the z move, 4 if
+## it ends standing on a floor. A blocked step slides along whichever axis is
+## free.
+func _walk(p: Vector3, v: Vector3, sep: Vector4, dt: float, grounded: bool) -> Vector4:
+	var nx := clampf(p.x + v.x * dt + sep.z, _bounds.position.x, _bounds.end.x - 0.01)
+	var nz := clampf(p.z + v.z * dt + sep.w, _bounds.position.y, _bounds.end.y - 0.01)
+	var y := _enter_y(nx, nz, p.y, grounded)
+	if y.y >= 0.0:
+		return Vector4(nx, y.x, nz, y.y)
+	y = _enter_y(nx, p.z, p.y, grounded)
+	if y.y >= 0.0:
+		return Vector4(nx, y.x, p.z, y.y + 2.0)
+	y = _enter_y(p.x, nz, p.y, grounded)
+	if y.y >= 0.0:
+		return Vector4(p.x, y.x, nz, y.y + 1.0)
+	return Vector4(p.x, p.y, p.z, 3.0 + (4.0 if grounded else 0.0))
+
+
+## Moving to (x, z) from height y, as (new height, 4 if on a floor there else
+## 0): up onto a step, down a slope when on the ground, or the same height in
+## the air or stepping off a ledge. (y, -1) if a wall is in the way: no floor
+## within a step up with room for the body.
+func _enter_y(x: float, z: float, y: float, grounded: bool) -> Vector2:
+	var cx := floori((x - _grid_x) * 2.0)
+	var cz := floori((z - _grid_z) * 2.0)
+	if cx < 0 or cz < 0 or cx >= _grid_cols or cz >= _grid_rows:
+		return Vector2(y, -1.0)
+	var cell := cz * _grid_cols + cx
+	var base := cell * SwarmNav.LAYERS
+	var f := -1
+	for k in _floor_count[cell]:
+		if _floor_y[base + k] > y + SwarmNav.STEP:
+			break
+		f = base + k
+	if f < 0:
+		return Vector2(y, 0.0 if _floor_count[cell] == 0 else -1.0)
+	var fy := _floor_y[f]
+	if _ceil_y[f] < maxf(y, fy) + SwarmNav.BODY:
+		return Vector2(y, -1.0)
+	if fy > y or (grounded and fy >= y - STEP_DOWN):
+		return Vector2(fy, 4.0)
+	return Vector2(y, 0.0)
+
+
+## Blocked by a wall it wants to get over: jump it from the ground if low
+## enough, else climb it if it can. Returns the new velocity.
+func _go_up(i: int, p: Vector3, f: int, want: Vector3, v: Vector3, grounded: bool) -> Vector3:
+	var top := nav.ledge(nav.cell_of(p.x + want.x * WALL_PROBE, p.z + want.y * WALL_PROBE), p.y)
+	if top < 0 or f < 0 or nav.ceil_y[f] < nav.floor_y[top] + SwarmNav.BODY:
+		return v
+	var h := nav.floor_y[top] - p.y
+	if grounded and h <= settings.jump_height:
+		var spd := settings.speed
+		return Vector3(want.x * spd, sqrt(2.0 * GRAVITY * (h + 0.4)), want.y * spd)
+	if h > settings.climb_height:
+		return v
+	_climb[i] = CLIMB_HOLD
+	return Vector3(want.x, 0.0, want.y)
+
+
+## Gravity, landing and ceilings for a body at p moving up at vy, as (change
+## in height, new vy). On the ground it stays put.
+func _fall(p: Vector3, vy: float, dt: float) -> Vector2:
+	var f := _floor_under(p.x, p.y, p.z)
+	var floor_y := _floor_y[f] if f >= 0 else -SwarmNav.NONE
+	if vy <= 0.0 and p.y <= floor_y + AIR_EPS:
+		return Vector2(floor_y - p.y, 0.0)
+	vy -= GRAVITY * dt
+	var y := p.y + vy * dt
+	if y <= floor_y:
+		return Vector2(floor_y - p.y, 0.0)
+	if f >= 0 and y + SwarmNav.BODY > _ceil_y[f]:
+		return Vector2(_ceil_y[f] - SwarmNav.BODY - p.y, minf(vy, 0.0))
+	return Vector2(y - p.y, vy)
+
+
+## Face the way it walks, or (dx, dz) toward the goal when standing still.
+func _face(i: int, dx: float, dz: float) -> void:
+	var v := _vel[i]
+	var fx := v.x
+	var fz := v.z
+	if fx * fx + fz * fz < 0.25:
+		fx = dx
+		fz = dz
+	var fl := sqrt(fx * fx + fz * fz)
+	if fl > 0.0001:
+		_cos[i] = -fz / fl
+		_sin[i] = -fx / fl
+
+
+## Touching the target (at tp) counts once a second per enemy.
+func _check_touch(i: int, p: Vector3, tp: Vector3, can_touch: bool, dt: float) -> void:
+	var touch := _touch[i] - dt
+	var tx := tp.x - p.x
+	var tz := tp.z - p.z
+	if can_touch and touch <= 0.0 and tx * tx + tz * tz < _contact_sq and absf(p.y - tp.y) < 1.6:
+		touch = 1.0
+		touches += 1
+		touched_player.emit()
+	_touch[i] = touch
 
 
 ## True unless the target says it can't be touched (a burrowing wizard).
@@ -501,6 +657,7 @@ func _can_touch_target() -> bool:
 ## How the neighbors of an enemy at p push it: (push x, push z, fix x, fix z).
 ## The push, from every neighbor closer than `spacing`, steers it away. The
 ## fix moves it straight out of overlaps closer than MIN_GAP, at most 0.3 m.
+## Neighbors more than a body's height above or below don't count.
 ## (ox, oz) is the corner of the walkable area.
 func _separation(p: Vector3, spacing: float, ox: float, oz: float) -> Vector4:
 	var spacing_sq := spacing * spacing
@@ -513,10 +670,7 @@ func _separation(p: Vector3, spacing: float, ox: float, oz: float) -> Vector4:
 	var hrows := _hrows
 	var hx := clampi(int((p.x - ox) * inv_hash), 0, hcols - 1)
 	var hz := clampi(int((p.z - oz) * inv_hash), 0, hrows - 1)
-	var push_x := 0.0
-	var push_z := 0.0
-	var fix_x := 0.0
-	var fix_z := 0.0
+	var push := Vector4.ZERO
 	for cz in range(maxi(hz - 1, 0), mini(hz + 2, hrows)):
 		for cx in range(maxi(hx - 1, 0), mini(hx + 2, hcols)):
 			var c := cz * hcols + cx
@@ -527,67 +681,16 @@ func _separation(p: Vector3, spacing: float, ox: float, oz: float) -> Vector4:
 				var qx := p.x - q.x
 				var qz := p.z - q.z
 				var q2 := qx * qx + qz * qz
-				if q2 < spacing_sq and q2 > 0.000001:
+				if q2 < spacing_sq and q2 > 0.000001 and absf(p.y - q.y) < 1.2:
 					var qd := sqrt(q2)
 					var fpush := (spacing - qd) / (spacing * qd)
-					push_x += qx * fpush
-					push_z += qz * fpush
-					if q2 < gap_sq:
-						var fix := (MIN_GAP - qd) * 0.5 / qd
-						fix_x += qx * fix
-						fix_z += qz * fix
-	var fix_len := sqrt(fix_x * fix_x + fix_z * fix_z)
+					var fix := (MIN_GAP - qd) * 0.5 / qd if q2 < gap_sq else 0.0
+					push += Vector4(qx * fpush, qz * fpush, qx * fix, qz * fix)
+	var fix_len := sqrt(push.z * push.z + push.w * push.w)
 	if fix_len > 0.3:
-		fix_x *= 0.3 / fix_len
-		fix_z *= 0.3 / fix_len
-	return Vector4(push_x, push_z, fix_x, fix_z)
-
-
-## An enemy's velocity after one step, as (x, y, z, new height). Knocked into
-## the air, it falls without steering until it lands. On the ground it steers
-## toward (want_x, want_z) at `speed`, slower inside slow zones, plus the push
-## from `sep` (see _separation), its velocity changing by at most `accel`.
-func _new_velocity(p: Vector3, v: Vector3, want_x: float, want_z: float, sep: Vector4,
-		push_k: float, speed: float, accel: float, dt: float) -> Vector4:
-	var vx := v.x
-	var vz := v.z
-	var vy := v.y
-	var y := p.y
-	if y > 0.0 or vy > 0.0:
-		vy -= GRAVITY * dt
-		y += vy * dt
-		if y <= 0.0:
-			y = 0.0
-			vy = 0.0
-		return Vector4(vx, vy, vz, y)
-	var spd := speed
-	for k in _zones:
-		var sx := p.x - _slow[k * 5]
-		var sz := p.z - _slow[k * 5 + 1]
-		if sx * sx + sz * sz < _slow[k * 5 + 2]:
-			spd *= _slow[k * 5 + 3]
-	var gx := want_x * spd + sep.x * push_k - vx
-	var gz := want_z * spd + sep.y * push_k - vz
-	var g2 := gx * gx + gz * gz
-	if g2 > accel * accel:
-		var gs := accel / sqrt(g2)
-		gx *= gs
-		gz *= gs
-	return Vector4(vx + gx, vy, vz + gz, y)
-
-
-## A step from p to (nx, nz) that ended in a solid cell slides along
-## whichever axis is free instead, or stops. Returns (nx, nz, vx, vz) with
-## the blocked moves taken out.
-func _slide_off_solid(p: Vector3, nx: float, nz: float, vx: float, vz: float) -> Vector4:
-	var ox := _bounds.position.x
-	var oz := _bounds.position.y
-	var inv := 1.0 / SOLID_CELL
-	if not _solid[clampi(int((p.z - oz) * inv), 0, _srows - 1) * _scols + clampi(int((nx - ox) * inv), 0, _scols - 1)]:
-		return Vector4(nx, p.z, vx, 0.0)
-	if not _solid[clampi(int((nz - oz) * inv), 0, _srows - 1) * _scols + clampi(int((p.x - ox) * inv), 0, _scols - 1)]:
-		return Vector4(p.x, nz, 0.0, vz)
-	return Vector4(p.x, p.z, 0.0, 0.0)
+		push.z *= 0.3 / fix_len
+		push.w *= 0.3 / fix_len
+	return push
 
 
 ## Sort enemies by hash cell, so neighbors and hit tests only look nearby.
@@ -620,128 +723,27 @@ func _build_hash() -> void:
 
 # --- Flow field -----------------------------------------------------------------
 
-## Rebuild the flow field a slice at a time whenever the player reaches a new
-## cell (at most every FLOW_INTERVAL). Enemies use the last finished field
-## meanwhile.
+func _take_field() -> void:
+	_flow = nav.flow
+	_flow_up = nav.flow_up
+	_dist = nav.dist
+
+
+## Rebuild the flow field a slice at a time whenever the goal reaches a new
+## node (at most every SwarmNav.FLOW_INTERVAL). Enemies use the last finished
+## field meanwhile.
 func _step_flow(delta: float) -> void:
-	_flow_wait = maxf(_flow_wait - delta, 0.0)
 	var t0 := Time.get_ticks_usec()
-	if _phase == 0 and not _start_flow():
+	var was_busy := nav.busy()
+	var done := nav.step(delta, goal_position())
+	if not (was_busy or nav.busy() or done):
 		return
-	var budget := FLOW_BUDGET
-	if _phase == 1:
-		budget = _spread_flow(budget)
-	if _phase == 2:
-		_aim_flow(budget)
 	_flow_usec += Time.get_ticks_usec() - t0
-	if _phase == 0:
+	if done:
+		_take_field()
 		flow_ms = lerpf(flow_ms, _flow_usec / 1000.0, 0.3)
 		_count_stat("flow", _flow_usec)
-
-
-## Start a new field from the goal's cell, unless the goal is still in the
-## last field's cell or FLOW_INTERVAL has not passed. True if it started.
-func _start_flow() -> bool:
-	var pc := _flow_cell_of(goal_position())
-	if pc == _flow_cell or _flow_wait > 0.0:
-		return false
-	_flow_cell = pc
-	_flow_wait = FLOW_INTERVAL
-	_flow_usec = 0
-	_dist.fill(-1)
-	_dist[pc] = 0
-	_queue[0] = pc
-	_q_head = 0
-	_q_tail = 1
-	_phase = 1
-	return true
-
-
-## Phase 1: walking distances spread out from the goal's cell, breadth first,
-## for up to `budget` cells. Returns the budget left.
-func _spread_flow(budget: int) -> int:
-	var dn := _dn
-	var da := _da
-	var db := _db
-	while budget > 0 and _q_head < _q_tail:
-		budget -= 1
-		var c := _queue[_q_head]
-		_q_head += 1
-		var nd := _dist[c] + 1
-		for k in 8:
-			var n := c + dn[k]
-			if _blocked[n] or _dist[n] >= 0:
-				continue
-			# No cutting corners past an obstacle.
-			if k >= 4 and (_blocked[c + da[k]] or _blocked[c + db[k]]):
-				continue
-			_dist[n] = nd
-			_queue[_q_tail] = n
-			_q_tail += 1
-	if _q_head >= _q_tail:
-		_phase = 2
-		_dir_next = 0
-	return budget
-
-
-## Phase 2: point up to 2 x `budget` cells downhill, then swap the finished
-## field in.
-func _aim_flow(budget: int) -> void:
-	var dn := _dn
-	var da := _da
-	var db := _db
-	var end := mini(_dir_next + budget * 2, _cols * _rows)
-	var ux := _ux
-	var uz := _uz
-	for c in range(_dir_next, end):
-		var d := _dist[c]
-		if d <= 0:
-			_next_flow[c] = Vector2.ZERO
-			continue
-		# Downhill: the slope of the distances, so paths come out smooth
-		# rather than in eight fixed directions.
-		var gx := 0.0
-		var gz := 0.0
-		for k in 8:
-			var nd := _dist[c + dn[k]]
-			if nd < 0 or nd >= d:
-				continue
-			if k >= 4 and (_blocked[c + da[k]] or _blocked[c + db[k]]):
-				continue
-			var w := float(d - nd)
-			gx += ux[k] * w
-			gz += uz[k] * w
-		var g := Vector2(gx, gz)
-		_next_flow[c] = g.normalized() if g.length_squared() > 0.0 else Vector2.ZERO
-	_dir_next = end
-	if _dir_next >= _cols * _rows:
-		var swap := _flow
-		_flow = _next_flow
-		_next_flow = swap
-		_phase = 0
-
-
-func _flow_cell_of(p: Vector3) -> int:
-	var cx := clampi(int((p.x - _flow_origin.x) / FLOW_CELL), 1, _cols - 2)
-	var cz := clampi(int((p.z - _flow_origin.y) / FLOW_CELL), 1, _rows - 2)
-	var c := cz * _cols + cx
-	if not _blocked[c]:
-		return c
-	# Standing on an obstacle (a deck): start from the nearest open cell.
-	for radius in range(1, 8):
-		for z in range(cz - radius, cz + radius + 1):
-			for x in range(cx - radius, cx + radius + 1):
-				if x >= 1 and z >= 1 and x < _cols - 1 and z < _rows - 1 and not _blocked[z * _cols + x]:
-					return z * _cols + x
-	return c
-
-
-func _is_solid(x: float, z: float) -> bool:
-	var cx := int((x - _bounds.position.x) / SOLID_CELL)
-	var cz := int((z - _bounds.position.y) / SOLID_CELL)
-	if cx < 0 or cz < 0 or cx >= _scols or cz >= _srows:
-		return true
-	return _solid[cz * _scols + cx] != 0
+		_flow_usec = 0
 
 
 # --- Hits from spells ---------------------------------------------------------
@@ -793,10 +795,7 @@ func _indices_near(center: Vector3, radius: float) -> PackedInt32Array:
 func _knock(i: int, dx: float, dz: float, d: float, knockback: float, lift: float) -> void:
 	var out := Vector2(dx, dz).normalized() if d > 0.01 else Vector2.RIGHT
 	_vel[i] = Vector3(out.x * knockback, lift, out.y * knockback)
-	if lift > 0.0:
-		var lifted := _pos[i]
-		lifted.y = maxf(lifted.y, 0.01)
-		_pos[i] = lifted
+	_climb[i] = 0.0
 
 
 ## Damage every enemy within `width` of the segment from `a` to `b`.
@@ -836,7 +835,7 @@ func pull(center: Vector3, radius: float, speed: float, dps: float, delta: float
 		var step := minf(speed * delta, d - 0.3)
 		var nx := p.x + dx / d * step
 		var nz := p.z + dz / d * step
-		if not _is_solid(nx, nz):
+		if nav.enter(nav.cell_of(nx, nz), p.y) != -1:
 			_pos[i] = Vector3(nx, p.y, nz)
 			_prev[i] = _pos[i]
 		if d2 < core2 and dps > 0.0:
@@ -902,10 +901,11 @@ func sweep(front: Vector3, dir: Vector3, half_width: float, depth: float, push_s
 			continue
 		carried += 1
 		var ahead := p + dir * (0.4 - along)
-		if not _is_solid(ahead.x, ahead.z):
-			_pos[i] = Vector3(ahead.x, maxf(p.y, 0.01), ahead.z)
+		if nav.enter(nav.cell_of(ahead.x, ahead.z), p.y) != -1:
+			_pos[i] = Vector3(ahead.x, p.y, ahead.z)
 			_prev[i] = _pos[i]
 		_vel[i] = Vector3(dir.x * push_speed, lift, dir.z * push_speed)
+		_climb[i] = 0.0
 		_hp[i] -= amount
 		_flash[i] = maxf(_flash[i], 0.35)
 		if _hp[i] <= 0.0:
@@ -980,6 +980,7 @@ func _remove(i: int, died: bool) -> void:
 	_touch[i] = _touch[j]
 	_cos[i] = _cos[j]
 	_sin[i] = _sin[j]
+	_climb[i] = _climb[j]
 	count = j
 	_hash_dirty = true
 	if died:

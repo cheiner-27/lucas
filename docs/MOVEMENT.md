@@ -1,6 +1,6 @@
 # Movement prototype
 
-A first-person movement playground for the wizard roguelite: a sky island with a nine-ring time trial that uses every move. Everything here exists to answer one question: does moving feel good?
+A first-person movement playground for the wizard roguelite: a surf map in the sky, in the spirit of Counter-Strike surf maps, with a seven-ring time trial. Everything here exists to answer one question: does moving feel good?
 
 ## Run it
 
@@ -23,8 +23,8 @@ A first-person movement playground for the wizard roguelite: a sky island with a
 | Jump at a rune-marked blue wall, hold W | Wall run. Jump again to wall jump |
 | Jump at a ledge, hold W | Mantle. Low ledges are vaulted just by running into them |
 | R | Restart the run |
-| Esc | Pause menu: player settings, spell kit, and the switch to the swarm sandbox ([SWARM.md](SWARM.md)) |
-| F1 | Live tuning panel: Movement, Spells and (in the sandbox) Enemies tabs |
+| Esc | Pause menu: player settings, spell kit, and the switch to the combat run ([SWARM.md](SWARM.md)) |
+| F1 | Live tuning panel: Movement, Spells and (in the combat run) Enemies and Run tabs |
 | H | Show or hide the help panel |
 | F3 | Debug readout |
 | F4 | Slow motion: 1x, 0.5x, 0.25x |
@@ -42,6 +42,7 @@ Numbers are the defaults in `game/player/movement_default.tres`.
 | Jump | 1.4 m high. Falling uses 1.3x gravity for a snappier arc. You can still jump 0.12 s after leaving a ledge (coyote time), and a jump pressed up to 0.13 s before landing fires on landing (jump buffer). | `jump_height`, `fall_gravity_multiplier`, `coyote_time`, `jump_buffer_time` |
 | Double jump | 1.2 m. It redirects your momentum toward your input (85%), at 10 m/s at least, so it doubles as an air dodge. The camera does not kick on it. | `double_jump_height`, `double_jump_redirect`, `double_jump_speed`, `air_jumps` |
 | Air strafing | Source-style, as in Half-Life 2 or Counter-Strike: only the part of your velocity along your input is pushed, and only up to 0.57 m/s. Holding W adds nothing once you are moving. Hold A or D and turn the mouse the same way, and every tick adds speed at right angles to your motion, so you curve and speed up; hop on each landing (the jump buffer makes that easy) to keep it. There is no speed cap. Raise the cap for more direct air control. | `air_strafe_accel`, `air_strafe_cap` |
+| Surf | Slopes steeper than 50° can't be stood on. Land on one and you slide along its face: the part of your velocity into the ramp is taken away and the rest is kept, so gravity down the face turns into speed along it. Hold A or D toward the ramp and steer with the mouse to stay on it. While you touch a surf slope (and for 0.1 s after) air acceleration is 60 instead of 10, like the raised air acceleration of surf servers, so you can hold on even after a hard landing. | `surf_accel`, `air_strafe_cap` |
 | Slide | Crouch above 6.5 m/s. You get a 3.5 m/s boost (once per 0.9 s, capped at 15.5 m/s), and for the first 0.75 s there is no friction. Slopes pull you at 1.6x gravity, so downhill slides build real speed. Jumping out keeps it. Crouch while landing, or within 0.2 s after, and the slide starts from the speed you landed with and always gets the boost, so slide hops keep their speed. | `slide_boost`, `slide_friction`, `slide_glide_time`, `slide_land_window`, `slide_slope_gravity` |
 | Wall run | Jump at a wall marked with glowing runes and hold forward. You run at 13 m/s for up to 1.7 s on a flat-then-sagging arc. A wall jump pushes 7 m/s off the wall and 8 m/s up, bent halfway toward where you look. You cannot re-run the wall you just left until you touch the ground or another wall. | `wallrun_speed`, `wallrun_duration`, `walljump_push`, `walljump_look_influence` |
 | Blink | A 9 m dash over 0.12 s. Two charges, 1.8 s to refill each. You leave it at 15 m/s or your previous speed, whichever is faster. Look up to 40° to blink onto ledges; it stops at walls. | `blink_distance`, `blink_charges`, `blink_recharge_time`, `blink_exit_speed` |
@@ -59,40 +60,48 @@ The player script only moves the body. Everything you see and hear listens to it
 
 ## Tuning
 
-- **In game:** press F1. The Movement tab gives every value in `MovementSettings` a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the tab's changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them. The Spells tab (and the Enemies tab in the swarm sandbox) works the same way with its own defaults file.
+- **In game:** press F1. The Movement tab gives every value in `MovementSettings` a slider, grouped like the inspector, and changes apply while you keep running. Names turn gold when they differ from the defaults. **Copy .tres** puts the tab's changed values on the clipboard; paste them over `game/player/movement_default.tres` to keep them. The Spells tab (and the Enemies and Run tabs in the combat run) works the same way with its own defaults file.
 - **In the editor:** open `game/player/movement_default.tres` in the inspector. Every field has a tooltip.
 - **Player settings** (Esc): mouse sensitivity in degrees per mouse count (0.07 matches Source games at 3.2), FOV, gamepad look speed, head bob, screen shake, invert Y, speed lines and sprint mode. Saved to `user://settings.cfg`.
 
-After a tuning change, run the course test below to check the time trial is still finishable.
+After a tuning change, run the tests below.
 
 ## The time trial
 
-Nine rings, in order: START, SLIDE, WALL RUN, CANYON, MANTLE, PILLARS, BLINK, TOWER, FINISH. The HUD shows splits against your best run, which is saved to `user://records.cfg`. Fall off the island and you respawn at the last ring you passed. The portal past the finish takes you back to the start; R restarts at any time.
+The hub has three practice pieces: a small surf ramp, angled walls to wall run, and a kicker. Then the course, ring by ring (a STAGE ring is a warp gate to the next stage):
 
-The demo bot finishes in **23.48 s**.
+| Ring | Where it is |
+| --- | --- |
+| START | The hub's north edge: drop off it onto the long ramp, a 240 m surf ramp (stage 1). |
+| STAGE 2 | At the end of the long ramp. Stage 2 is a zigzag of four ramps, each turning. |
+| STAGE 3 | At the end of the zigzag. Stage 3 is wall running: |
+| CANYON | a straight canyon to the first platform, |
+| LEAN | then walls leaning out, on a bend, |
+| STAGE 4 | then a funnel of overhanging walls, with the warp on the last platform. |
+| FINISH | Slide the big drop, hit the kicker and fly the gap. A portal on the finish island takes you back to the hub. |
+
+The HUD shows splits against your best run, which is saved to `user://records.cfg`. Fall and you respawn at the last ring you passed; R restarts at any time.
 
 ## Tests
 
 From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
-# 71 tests: 30 movement tests in tiny generated arenas, driven by scripted
-# input, then 34 spell tests and 7 swarm tests (see SPELLS.md)
+# 80 tests: 33 movement tests in tiny generated arenas, driven by scripted
+# input, then 34 spell tests (see SPELLS.md), 11 swarm tests and 2 for the
+# combat run (see SWARM.md)
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall
-
-# The demo bot runs the whole course; exits 1 if it falls or gets stuck
-godot --headless --path game --fixed-fps 120 res://tests/course_run.tscn
 ```
 
-The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, holding forward in the air adding nothing, air strafing building speed, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, mantles paying for the climb (matching the energy rule: jumping into the ledge keeps most of the speed, grabbing it on the way down costs more), a mantle after a wall bump keeping the speed from before it, step-up, slide, downhill slide, slide jump, slides gliding without friction at first, landing slides keeping the landing speed and getting the boost inside its cooldown, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
-
-The bot (`tools/demo_bot.gd`) plays through the same `InputFrame` path as the keyboard. Its route is plain GDScript: steer at a point, `await until(condition)`, press a button.
+The movement tests cover run and sprint speed, jump height, double jump, coyote time, jump buffer, bunny hops keeping momentum, holding forward in the air adding nothing, air strafing building speed, kickers launching you, surfing a ramp, holding onto a ramp after a hard landing, wall run, wall jump, the same-wall block, wall-run chains, blink distance, blink stopping at walls, blink recharge, upward blink, mantle, vault, mantles paying for the climb (matching the energy rule: jumping into the ledge keeps most of the speed, grabbing it on the way down costs more), a mantle after a wall bump keeping the speed from before it, step-up, slide, downhill slide, slide jump, slides gliding without friction at first, landing slides keeping the landing speed and getting the boost inside its cooldown, crouching under a ceiling, and a random-input fuzz test that checks you never clip out of the arena.
 
 ## Recording a video
 
+Godot's movie maker records whatever you play:
+
 ```sh
-godot --path game --resolution 1280x720 --fixed-fps 60 --write-movie demo.avi res://tests/course_run.tscn -- --record
+godot --path game --resolution 1280x720 --fixed-fps 60 --write-movie demo.avi
 ffmpeg -i demo.avi -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac demo.mp4
 ```
 
@@ -104,7 +113,7 @@ ffmpeg -i demo.avi -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac demo.mp4
 godot --headless --path game --script res://tools/build_level.gd
 ```
 
-`game/tools/shots.gd` renders screenshots of preset views (`-- --out=DIR --only=overview,canyon`).
+`game/tools/shots.gd` renders screenshots of preset views (`-- --out=DIR --only=overview,zigzag`).
 
 ## Web build
 
@@ -123,20 +132,20 @@ godot --headless --path game --script res://tools/build_level.gd
   run/main_scene="res://tests/test_runner.tscn"
   ```
 
-  Then run `./wizard-movement-prototype.x86_64 --headless --fixed-fps 120` (use `course_run.tscn` for the bot), and delete `override.cfg` afterwards. Checked in Docker on Ubuntu 24.04 and Debian 10: the tests pass and the bot finishes in the same time as on Windows. On Ubuntu, under a virtual display with Mesa's software drivers, the window rendered with Vulkan, with forced OpenGL, and with no Vulkan driver (the automatic switch).
+  Then run `./wizard-movement-prototype.x86_64 --headless --fixed-fps 120`, and delete `override.cfg` afterwards. Checked in Docker on Ubuntu 24.04 and Debian 10: the tests pass. On Ubuntu, under a virtual display with Mesa's software drivers, the window rendered with Vulkan, with forced OpenGL, and with no Vulkan driver (the automatic switch).
 
 ## Code map
 
 | Path | What it is |
 | --- | --- |
-| `core/input_frame.gd` | One physics tick of input. Devices, tests and the bot all produce these. |
+| `core/input_frame.gd` | One physics tick of input. Devices and tests both produce these. |
 | `core/game_settings.gd` | Player preferences (autoload). |
 | `player/player.gd` | The movement state machine: GROUND, AIR, WALL_RUN, SLIDE, BLINK, MANTLE, GRAPPLE for the Void Tether spell, and BURROW for Burrow. `simulate(frame, delta)` advances one tick. |
 | `player/movement_settings.gd` | Every movement number, with ranges and tooltips. |
 | `player/camera_rig.gd`, `player/viewmodel.gd` | Camera feel and the staff. |
 | `level/time_trial.gd` | Rings, splits, checkpoints, records. |
 | `spells/` | Spell crafting and the built spells: see [SPELLS.md](SPELLS.md). |
-| `enemies/`, `level/arena.gd`, `arena.tscn` | The swarm sandbox: see [SWARM.md](SWARM.md). |
+| `enemies/`, `run/`, `level/arena.gd`, `level/spiral_layout.gd`, `arena.tscn` | The combat run: see [SWARM.md](SWARM.md). |
 | `ui/`, `fx/`, `audio/` | HUD, menus, tuning panel, shaders, synthesized sound. |
-| `tools/` | Level builder, screenshots, demo bot, web and Linux builds, input map setup. |
-| `tests/` | Unit tests and the course run. |
+| `tools/` | Level builder, screenshots, web and Linux builds, input map setup. |
+| `tests/` | Unit tests and the swarm benchmark. |

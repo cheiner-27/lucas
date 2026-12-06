@@ -1,6 +1,6 @@
 # Spell crafting
 
-**Status:** all 21 spells work, so any kit has something to experiment with. Try the attacks on the enemies in the swarm sandbox ([SWARM.md](SWARM.md)). The list itself is still a proposal: names, numbers and rules are open (see the decisions below). The three ways of typing a code are all playable.
+**Status:** all 21 spells work, so any kit has something to experiment with. Try the attacks on the enemies in the combat run ([SWARM.md](SWARM.md)). The list itself is still a proposal: names, numbers and rules are open (see the decisions below). The three ways of typing a code are all playable.
 
 ## How crafting works
 
@@ -58,7 +58,7 @@ While your code makes an aimed spell, a marker shows the target: an orb where th
 
 **Not done yet:** enemies walk through Stone Spring's pillar (their map of walls is fixed when the level loads), and Kindled Souls only chains through enemies that are already hurt, because its blast falls off to half at the edge. Mud and whirlpools only matter on the ground, where the enemies are.
 
-**Tuning:** press F1 and open the **Spells** tab (Movement and, in the sandbox, Enemies have their own tabs). Every spell has its own group there, cooldown included, and changes apply while you play. "Copy .tres" copies the changes in the format of `spells/spell_default.tres`, which holds the defaults.
+**Tuning:** press F1 and open the **Spells** tab (Movement and, in the combat run, Enemies and Run have their own tabs). Every spell has its own group there, cooldown included, and changes apply while you play. "Copy .tres" copies the changes in the format of `spells/spell_default.tres`, which holds the defaults.
 
 ### Balance at a glance
 
@@ -132,7 +132,7 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 | --- | --- |
 | `spells/spell_book.gd` | The elements and the spell list above, and the rule that turns a code into a spell. Change the list here and in this document together. |
 | `spells/spell_crafter.gd` | Your kit, the code being typed, the spell in hand, cooldowns and the passive slot. Reads input for whichever prototype is active and reports a cast. |
-| `player/player.gd` | Carries out every spell that moves you, under "Spells": the GRAPPLE and BURROW states, the teleport, Quake's slam, Updraft, Blast Jump, Steam Jet, Meteor Dive, Stone Spring's launch and Flash Step (a dash in the BLINK state). Also Slipstream's slides and Mirage's extra charge. Casts arrive in the `InputFrame` like any other button, so tests and the demo bot use the same path. |
+| `player/player.gd` | Carries out every spell that moves you, under "Spells": the GRAPPLE and BURROW states, the teleport, Quake's slam, Updraft, Blast Jump, Steam Jet, Meteor Dive, Stone Spring's launch and Flash Step (a dash in the BLINK state). Also Slipstream's slides and Mirage's extra charge. Casts arrive in the `InputFrame` like any other button, so tests use the same path. |
 | `spells/spell_combat.gd` | Carries out the attacks (Fireball, Tidal Wave, Sunlance, Black Hole, Quagmire, Undertow, Crystal Sentry, Quake's blast) and what the movement spells hit or leave behind: their explosions, Steam Jet's exhaust, Stone Spring's pillar, Burrow's burst and Flash Step's cut. Hits go to the swarm when the level has one. |
 | `spells/spell_passives.gd` | Radiant Aura, Kindled Souls, Slipstream's knock-aside and Mirage's decoys. |
 | `spells/spell_settings.gd`, `spells/spell_default.tres` | Every spell's numbers, cooldowns included: the Spells tab of the F1 panel, and its defaults. |

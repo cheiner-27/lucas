@@ -32,7 +32,7 @@ From the design answers:
 2. **The look is cheap.** Cel shading, ink outlines and glowing rune markings took a few small shaders. Unity would also be fine here; Unreal would fight us.
 3. **Cost and control.** MIT license, no seats, no royalties, no account. For a hobby project heading to Early Access that removes a whole category of risk.
 4. **Iteration and tooling.** Text scenes, a fast editor, and a fully scriptable headless mode. This is also why the demo could be built and verified from a cloud session with no GPU or display: the tests, the course-running bot, the level generator and the video capture all run from the command line.
-5. **Co-op is planned into the movement.** The player only moves through `simulate(input_frame, delta)`, one fixed tick at a time. The same function serves keyboard input, scripted tests and the demo bot, and it is the shape client-side prediction needs: record inputs, replay them after a server correction.
+5. **Co-op is planned into the movement.** The player only moves through `simulate(input_frame, delta)`, one fixed tick at a time. The same function serves keyboard input and scripted tests, and it is the shape client-side prediction needs: record inputs, replay them after a server correction.
 
 ## Risks, and the plan for each
 
