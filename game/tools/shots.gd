@@ -5,17 +5,20 @@ extends SceneTree
 ##   godot --path game --script res://tools/shots.gd -- --out=/tmp/shots [--only=gate,pit]
 
 const VIEWS := {
-	"overview": [Vector3(70.0, 95.0, 120.0), Vector3(-40.0, -8.0, -20.0), 70.0],
-	"top": [Vector3(-38.0, 250.0, -20.0), Vector3(-38.0, 0.0, -20.1), 0.0],
-	"spawn": [Vector3(0.0, 1.62, 14.0), Vector3(0.0, 1.2, 0.0), 0.0],
-	"gate": [Vector3(0.0, 1.62, -8.0), Vector3(0.0, 0.6, -30.0), 0.0],
-	"pit": [Vector3(0.0, -5.38, -46.0), Vector3(3.0, -5.0, -70.0), 0.0],
-	"canyon": [Vector3(-10.0, -5.38, -80.0), Vector3(-50.0, -6.0, -80.0), 0.0],
-	"ledges": [Vector3(-84.0, -8.38, -76.0), Vector3(-84.0, -4.0, -50.0), 0.0],
-	"pillars": [Vector3(-84.0, -0.88, -40.0), Vector3(-84.0, -2.5, 0.0), 0.0],
-	"blink": [Vector3(-84.0, -0.88, 2.0), Vector3(-84.0, -3.0, 30.0), 0.0],
-	"tower": [Vector3(-86.0, -2.38, 25.0), Vector3(-70.0, 0.0, 36.0), 0.0],
-	"ramp": [Vector3(-64.0, 5.12, 36.0), Vector3(-30.0, -6.0, 36.0), 0.0],
+	"overview": [Vector3(260.0, 260.0, 260.0), Vector3(0.0, 60.0, -220.0), 70.0],
+	"top": [Vector3(0.0, 400.0, -250.0), Vector3(0.0, 0.0, -250.1), 0.0],
+	"hub": [Vector3(0.0, 101.62, 62.0), Vector3(0.0, 98.0, 0.0), 0.0],
+	"practice": [Vector3(10.0, 104.0, 70.0), Vector3(-20.0, 100.0, 30.0), 0.0],
+	"ramp": [Vector3(-6.0, 101.62, 4.0), Vector3(0.0, 70.0, -120.0), 0.0],
+	"ramp_side": [Vector3(-80.0, 90.0, -60.0), Vector3(0.0, 65.0, -140.0), 0.0],
+	"zigzag": [Vector3(300.0, 111.62, 14.0), Vector3(290.0, 60.0, -200.0), 0.0],
+	"zigzag_side": [Vector3(420.0, 140.0, -60.0), Vector3(285.0, 50.0, -200.0), 0.0],
+	"walls": [Vector3(-300.0, 61.62, 10.0), Vector3(-300.0, 58.0, -60.0), 0.0],
+	"walls_top": [Vector3(-340.0, 150.0, -40.0), Vector3(-310.0, 45.0, -150.0), 0.0],
+	"lean": [Vector3(-300.0, 55.62, -88.0), Vector3(-326.0, 54.0, -140.0), 0.0],
+	"funnel": [Vector3(-326.0, 49.62, -138.0), Vector3(-300.0, 46.0, -200.0), 0.0],
+	"drop": [Vector3(0.0, 131.62, -398.0), Vector3(0.0, 80.0, -500.0), 0.0],
+	"drop_side": [Vector3(90.0, 120.0, -460.0), Vector3(0.0, 80.0, -500.0), 0.0],
 }
 
 
@@ -73,7 +76,7 @@ func _aim(cam: Camera3D, view_name: String) -> void:
 	var to: Vector3 = v[1]
 	if view_name == "top":
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam.size = 190.0
+		cam.size = 820.0
 	else:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		var h: float = v[2] if v[2] > 0.0 else _hfov

@@ -45,6 +45,11 @@ extends Resource
 ## ticks a second; 0.57 gives the same speed gain at this game's 120. Raise
 ## it for more direct air control.
 @export_range(0.0, 20.0, 0.01, "suffix:m/s") var air_strafe_cap := 0.57
+## Air acceleration while you are touching a surf ramp (a slope too steep to
+## stand on), like the high sv_airaccelerate of Source surf servers: holding
+## the strafe key into the ramp cancels the slide down its face in a few
+## ticks, so you stick to it, even after a hard landing.
+@export_range(0.0, 300.0, 1.0) var surf_accel := 60.0
 ## Grace period to still jump after running off a ledge.
 @export_range(0.0, 0.4, 0.01, "suffix:s") var coyote_time := 0.12
 ## A jump pressed this long before landing still fires on landing.

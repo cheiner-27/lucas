@@ -2,8 +2,9 @@ extends Node3D
 ## Wires a level together: player, time trial, spell crafting and combat,
 ## screen effects, HUD, tuning panel and pause menu. Also owns mouse capture.
 ##
-## Two scenes use it: main.tscn (the playground time trial) and arena.tscn
-## (the swarm sandbox, which adds a Swarm node and has no rings).
+## Two scenes use it: main.tscn (the surf playground time trial) and
+## arena.tscn (the combat run: a Swarm node, no rings, and here a health bar
+## and a RunDirector taking you through its three stages).
 ##
 ## This node always processes so it can unpause; the gameplay nodes under it
 ## are set to pausable in the scenes.
@@ -11,6 +12,7 @@ extends Node3D
 const TIME_SCALES: Array[float] = [1.0, 0.5, 0.25]
 const TRIAL_SCENE := "res://main.tscn"
 const SANDBOX_SCENE := "res://arena.tscn"
+const RUN_SETTINGS := "res://run/run_default.tres"
 
 ## The level root: it holds the Spawn marker and the kill height.
 @export var level: Node3D
@@ -18,7 +20,7 @@ const SANDBOX_SCENE := "res://arena.tscn"
 @onready var player: Player = $Player
 @onready var trial: TimeTrial = $TimeTrial
 @onready var rig: CameraRig = $Player/CameraRig
-## Only in the swarm sandbox.
+## Only in the combat run.
 @onready var swarm: EnemySwarm = get_node_or_null("Swarm")
 
 var hud: Hud
@@ -33,6 +35,10 @@ var spell_audio: SpellAudio
 var combat: SpellCombat
 var passives: SpellPassives
 var swarm_hud: SwarmHud
+## Only in the combat run.
+var health: PlayerHealth
+var run: RunDirector
+var run_hud: RunHud
 
 ## Off for recordings and automated runs.
 var show_click_overlay := true
@@ -50,8 +56,8 @@ func _ready() -> void:
 	player.set_spawn(spawn.global_transform)
 	trial.kill_height = float(level.get_meta("kill_height", -24.0))
 	trial.restart()
-	if swarm and level.has_method("obstacles"):
-		swarm.setup(level.call("walk_bounds"), level.call("obstacles"))
+	if swarm and level.has_method("build_layout"):
+		_build_run()
 	_build_spells()
 	GameSettings.changed.connect(_apply_settings)
 	_apply_settings()
@@ -71,6 +77,8 @@ func _ready() -> void:
 		add_child(spell_audio)
 	trial.checkpoint_respawn.connect(fx.flash)
 	trial.reset.connect(fx.flash)
+	if run:
+		run.restart()
 
 
 func _process(_delta: float) -> void:
@@ -88,7 +96,7 @@ func _process(_delta: float) -> void:
 		paused = true
 	_was_captured = captured
 	_overlay.visible = show_click_overlay and not paused and not tuning.visible and not captured and not _gamepad_mode
-	player.input_enabled = not paused
+	player.input_enabled = not paused and (run == null or run.accepts_input())
 	crafter.enabled = not paused and not tuning.visible
 	player.look_enabled = not crafter.look_locked()
 
@@ -117,8 +125,10 @@ func _game_input(event: InputEvent) -> void:
 		hud.toggle_help()
 	elif event.is_action_pressed(&"toggle_debug"):
 		hud.toggle_debug()
+		if swarm_hud:
+			swarm_hud.visible = hud.show_debug
 	elif event.is_action_pressed(&"restart"):
-		trial.restart()
+		_restart()
 	elif event.is_action_pressed(&"cycle_spell_input"):
 		GameSettings.cycle_spell_input()
 		spell_hud.show_toast("SPELL INPUT: %s" % SpellCrafter.SCHEME_NAMES[GameSettings.spell_input].to_upper(),
@@ -149,11 +159,19 @@ func _set_paused(paused: bool) -> void:
 		_capture()
 
 
-## Swap between the playground time trial and the swarm sandbox.
+## Swap between the surf time trial and the combat run.
 func _switch_level() -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	get_tree().change_scene_to_file(TRIAL_SCENE if swarm else SANDBOX_SCENE)
+
+
+## R and the pause menu: a new run in the combat level, else back to the start.
+func _restart() -> void:
+	if run:
+		run.restart()
+	else:
+		trial.restart()
 
 
 func _capture() -> void:
@@ -165,6 +183,26 @@ func _apply_settings() -> void:
 	player.sprint_mode = GameSettings.sprint_mode as Player.SprintMode
 	crafter.scheme = GameSettings.spell_input
 	crafter.kit = GameSettings.spell_kit
+
+
+## Health, and the stages of the run. Enemies touching you hurt.
+func _build_run() -> void:
+	health = PlayerHealth.new()
+	health.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(health)
+	run = RunDirector.new()
+	run.process_mode = Node.PROCESS_MODE_PAUSABLE
+	run.settings = load(RUN_SETTINGS)
+	run.level = level
+	run.player = player
+	run.swarm = swarm
+	run.trial = trial
+	run.health = health
+	add_child(run)
+	swarm.touched_player.connect(func() -> void:
+		if health.damage(swarm.settings.contact_damage):
+			fx.hurt(0.55)
+			rig.add_trauma(0.3))
 
 
 func _build_spells() -> void:
@@ -242,8 +280,16 @@ func _build_ui() -> void:
 		tuning.add_page("Enemies", swarm.settings, "res://enemies/enemy_default.tres")
 		swarm_hud = SwarmHud.new()
 		swarm_hud.swarm = swarm
+		swarm_hud.visible = false # F3, with the debug readout
 		ui.add_child(swarm_hud)
 		ui.move_child(swarm_hud, tuning.get_index())
+	if run:
+		tuning.add_page("Run", run.settings, RUN_SETTINGS)
+		run_hud = RunHud.new()
+		run_hud.run = run
+		run_hud.health = health
+		ui.add_child(run_hud)
+		ui.move_child(run_hud, tuning.get_index())
 
 	pause_menu = PauseMenu.new()
 	pause_menu.visible = false
@@ -251,9 +297,9 @@ func _build_ui() -> void:
 	pause_menu.resume_requested.connect(func() -> void: _set_paused(false))
 	pause_menu.restart_requested.connect(func() -> void:
 		_set_paused(false)
-		trial.restart())
+		_restart())
 	pause_menu.clear_best_requested.connect(trial.clear_records)
-	pause_menu.add_button("Time trial" if swarm else "Swarm sandbox", _switch_level)
+	pause_menu.add_button("Surf time trial" if swarm else "Combat run", _switch_level)
 
 	_overlay = _build_overlay()
 	ui.add_child(_overlay)

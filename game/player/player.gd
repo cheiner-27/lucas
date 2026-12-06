@@ -87,6 +87,15 @@ const WALLRUN_STICK := 1.5
 ## A mantle within this long of a wall stopping you still has the speed you
 ## had before the bump to spend on the climb.
 const MANTLE_BUMP_MEMORY := 0.35
+## A slope's normal is kept this long after you step off it onto something
+## flat, so the lip at the top of a kicker (where the flat-bottomed body
+## stands on the edge for a moment) does not erase the rise it gave you.
+const SLOPE_MEMORY := 0.15
+## Surfaces whose normal points up less than this are walls you can run on.
+const WALL_RUN_MAX_NORMAL_Y := 0.35
+## Surf ramps are steeper than floor_max_angle but less steep than a wall. A
+## touch gives surf grip (settings.surf_accel) for this long.
+const SURF_GRIP_TIME := 0.1
 
 @export var settings: MovementSettings
 ## Numbers for the spells the player carries out (Void Tether, Eclipse Step,
@@ -165,6 +174,11 @@ var _mantle_exit := Vector3.ZERO
 ## mantle may still use it.
 var _bump_speed := 0.0
 var _bump_left := 0.0
+## The floor you were last on, so leaving an upslope (a kicker) keeps the
+## rise it was giving you.
+var _floor_normal := Vector3.UP
+var _slope_left := 0.0
+var _surf_left := 0.0
 var _sprint_toggled := false
 var _grapple_stuck := 0.0
 ## Quake was cast in the air: falling fast, and the blast goes off on landing.
@@ -343,6 +357,8 @@ func _tick_timers(delta: float) -> void:
 	_slide_boost_cooldown = maxf(_slide_boost_cooldown - delta, 0.0)
 	_land_left = maxf(_land_left - delta, 0.0)
 	_bump_left = maxf(_bump_left - delta, 0.0)
+	_slope_left = maxf(_slope_left - delta, 0.0)
+	_surf_left = maxf(_surf_left - delta, 0.0)
 	var max_charges := float(max_blink_charges())
 	if blink_charges < max_charges:
 		blink_charges = minf(blink_charges + delta / settings.blink_recharge_time, max_charges)
@@ -397,8 +413,7 @@ func _tick_ground(delta: float) -> void:
 		return
 	_move_on_ground(delta)
 	if not is_on_floor():
-		_coyote = settings.coyote_time
-		_change_state(State.AIR)
+		_leave_ground()
 
 
 func _accelerate_ground(wish: Vector3, target_speed: float, delta: float) -> void:
@@ -427,8 +442,37 @@ func _move_on_ground(delta: float) -> void:
 	var y_before := global_position.y
 	move_and_slide()
 	var dy := global_position.y - y_before
-	if is_on_floor() and dy < -0.1:
-		stepped.emit(dy)
+	if is_on_floor():
+		_note_floor(get_floor_normal())
+		if dy < -0.1:
+			stepped.emit(dy)
+
+
+## Remember the floor under you; a slope outlives flat ground for SLOPE_MEMORY.
+func _note_floor(n: Vector3) -> void:
+	var sloped := n.y < 0.995
+	if sloped or _slope_left <= 0.0:
+		_floor_normal = n
+		_slope_left = SLOPE_MEMORY if sloped else 0.0
+
+
+## Walked or slid off the ground without jumping. Running up a slope you were
+## rising with it, so off the top of a ramp (a kicker) that rise carries on
+## and launches you, as in Source.
+func _leave_ground() -> void:
+	_coyote = settings.coyote_time
+	velocity.y = maxf(velocity.y, _slope_rise())
+	_change_state(State.AIR)
+
+
+## How fast your horizontal velocity carries you up the floor you were last
+## on: positive running uphill, zero on the flat or going down.
+func _slope_rise() -> float:
+	var n := _floor_normal
+	if n.y < 0.2:
+		return 0.0
+	var h := horizontal_velocity()
+	return maxf(-(n.x * h.x + n.z * h.z) / n.y, 0.0)
 
 
 ## Walk up short ledges instead of stopping dead: lift, move, drop.
@@ -467,7 +511,8 @@ func _try_step_up(motion: Vector3) -> bool:
 
 
 func _ground_jump() -> void:
-	velocity.y = _jump_velocity(settings.jump_height)
+	# Jumping off an upslope adds the rise it was giving you.
+	velocity.y = _jump_velocity(settings.jump_height) + _slope_rise()
 	_jump_buffer = 0.0
 	_coyote = 0.0
 	if crouched and _body_fits(global_position, STAND_HEIGHT):
@@ -500,12 +545,32 @@ func _tick_air(delta: float) -> void:
 	if not _diving and _try_mantle(0.2, settings.mantle_max_height):
 		return
 	var vy := velocity.y
-	move_and_slide()
+	_move_and_surf()
 	if is_on_floor():
 		_land(-vy)
 		return
 	if not _diving:
 		_try_start_wall_run()
+
+
+## Move through the air the way Source does, so slopes too steep to stand on
+## can be surfed: whatever part of your velocity runs into a surface you
+## touched is taken out, and the rest carries on along it. Gravity then pulls
+## you along a ramp instead of straight down its face, and strafing into the
+## ramp turns into speed along it. Godot's own floor_block_on_wall would only
+## cancel the sideways part and leave the fall untouched, so it is off here.
+func _move_and_surf() -> void:
+	floor_block_on_wall = false
+	move_and_slide()
+	floor_block_on_wall = true
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		var into := velocity.dot(n)
+		# Ceilings stay move_and_slide's job.
+		if n.y > -0.05 and into < 0.0:
+			velocity -= n * into
+		if n.y > WALL_RUN_MAX_NORMAL_Y and n.y < cos(floor_max_angle):
+			_surf_left = SURF_GRIP_TIME
 
 
 ## A Meteor Dive flies its arc untouched; it goes off on landing, or in
@@ -554,7 +619,8 @@ func _accelerate_air(wish: Vector3, delta: float) -> void:
 	var add := minf(settings.air_strafe_cap, wish_speed) - h.dot(wish_dir)
 	if add <= 0.0:
 		return
-	_set_hvel(h + wish_dir * minf(settings.air_strafe_accel * wish_speed * delta, add))
+	var accel := settings.surf_accel if _surf_left > 0.0 else settings.air_strafe_accel
+	_set_hvel(h + wish_dir * minf(accel * wish_speed * delta, add))
 
 
 func _air_jump() -> void:
@@ -583,6 +649,8 @@ func _land(impact_speed: float) -> void:
 	air_jumps_left = settings.air_jumps
 	_has_blocked_wall = false
 	_wall_coyote = 0.0
+	_slope_left = 0.0
+	_note_floor(get_floor_normal())
 	if state_time > 0.06 or impact_speed > 2.0:
 		landed.emit(impact_speed)
 	_land_speed = horizontal_velocity().length()
@@ -742,7 +810,7 @@ func _probe_toward(dir: Vector3) -> Dictionary:
 		if hit.is_empty():
 			continue
 		var n: Vector3 = hit["normal"]
-		if absf(n.y) > 0.35:
+		if absf(n.y) > WALL_RUN_MAX_NORMAL_Y:
 			continue
 		var pos: Vector3 = hit["position"]
 		var dist := origin.distance_to(pos)
@@ -830,8 +898,7 @@ func _tick_slide(delta: float) -> void:
 	velocity.y = 0.0
 	_move_on_ground(delta)
 	if not is_on_floor():
-		_coyote = settings.coyote_time
-		_change_state(State.AIR)
+		_leave_ground()
 	elif horizontal_velocity().length() < settings.slide_end_speed:
 		_change_state(State.GROUND)
 
@@ -1546,6 +1613,9 @@ func teleport(xf: Transform3D) -> void:
 	_diving = false
 	_bump_left = 0.0
 	_land_left = 0.0
+	_floor_normal = Vector3.UP
+	_slope_left = 0.0
+	_surf_left = 0.0
 	jet_left = 0.0
 	untouchable = false
 	collision_layer = 2
