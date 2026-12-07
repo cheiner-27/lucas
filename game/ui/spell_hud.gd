@@ -1,10 +1,11 @@
 class_name SpellHud
 extends Control
 ## Spell crafting overlay, drawn in code like the HUD. Always shows the kit
-## bar and passive slot (bottom left) and, by the crosshair, what a left click
-## would cast right now (for aimed spells, whether anything is in range). On
-## top of that, the live prototype's view: the mix menu (number code), the
-## radial's wheels, or the code strip and recipe list (arrow keys).
+## bar and your spell slots (bottom left)
+## and, by the crosshair, what a click would cast right now (for aimed spells,
+## whether anything is in range). On top of that, the live input's view: the
+## mix menu (menu first), the radial's wheels, or the code strip and recipe
+## list (keys always live). Key names follow your bindings.
 
 const BADGE_RADIUS := 20.0
 ## The open radial wheel's radius; earlier wheels shrink to breadcrumbs.
@@ -13,8 +14,13 @@ const WHEEL_RADIUS := 92.0
 const DIRS: Array[Vector2] = [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)]
 const INK := Color(0.07, 0.05, 0.13)
 const RED := Color(1.0, 0.4, 0.38)
-## Arrow keys: the recipe list stays up this long after a press.
+## Keys always live: the recipe list stays up this long after a press.
 const RECIPE_LINGER := 2.5
+## Where the spell slots start, right of the kit badges.
+const SLOTS_X := 360.0
+const HOTBAR_BOX := 74.0
+const HOTBAR_GAP := 8.0
+const HOTBAR_WIDTH := HOTBAR_BOX * SpellCrafter.HOTBAR_SIZE + HOTBAR_GAP * (SpellCrafter.HOTBAR_SIZE - 1)
 
 var crafter: SpellCrafter
 
@@ -49,6 +55,7 @@ func _ready() -> void:
 		_since_press = 0.0)
 	crafter.cast_blocked.connect(func(_spell: Dictionary) -> void: _blocked_time = 0.7)
 	crafter.cast_cooling.connect(func(_spell: Dictionary) -> void: _blocked_time = 0.35)
+	crafter.code_incomplete.connect(func() -> void: _blocked_time = 0.35)
 	crafter.spell_created.connect(_on_spell_created)
 
 
@@ -61,13 +68,27 @@ func show_toast(text: String, sub: String, color: Color, seconds := 1.6) -> void
 
 
 func scheme_hint() -> String:
+	var cast := _key(&"spell_cast")
 	match crafter.scheme:
-		SpellCrafter.Scheme.NUMBER_MENU:
-			return "Right click: mix menu     1 2 3 4: add element     Left click: cast"
+		SpellCrafter.Scheme.MENU:
+			return "%s: mix menu     %s: add element     %s: cast" % [_key(&"spell_menu"), _rune_keys(), cast]
 		SpellCrafter.Scheme.RADIAL:
-			return "Hold Tab: flick to pick     let go     Left click: cast"
+			return "Hold %s: flick to pick     let go     %s: cast" % [_key(&"spell_radial"), cast]
 		_:
-			return "Arrow keys: add element     Left click: cast"
+			return "%s: add element     %s: recipes     %s: cast" % [_rune_keys(), _key(&"spell_menu"), cast]
+
+
+func loadout_hint() -> String:
+	match crafter.loadout:
+		SpellCrafter.Loadout.TWO_HANDS:
+			return "%s and %s cast each hand; new spells fill left, right, left..." % [_key(&"spell_cast"), _key(&"spell_cast_2")]
+		SpellCrafter.Loadout.HOTBAR:
+			var slots := PackedStringArray()
+			for a in SpellCrafter.HOTBAR_ACTIONS:
+				slots.append(_key(a))
+			return "%s or the wheel select; passives on the bar are always on" % " ".join(slots)
+		_:
+			return "one active spell in hand and one passive"
 
 
 func _process(delta: float) -> void:
@@ -83,7 +104,7 @@ func _draw() -> void:
 	var c := (size * 0.5).round()
 	_draw_kit_bar()
 	match crafter.scheme:
-		SpellCrafter.Scheme.NUMBER_MENU:
+		SpellCrafter.Scheme.MENU:
 			if crafter.menu_open:
 				_draw_mix_menu()
 		SpellCrafter.Scheme.RADIAL:
@@ -91,7 +112,7 @@ func _draw() -> void:
 				_draw_radial(c)
 		_:
 			_draw_code_strip(c)
-			if not crafter.code.is_empty() and _since_press < RECIPE_LINGER:
+			if crafter.menu_open or (not crafter.code.is_empty() and _since_press < RECIPE_LINGER):
 				_draw_recipe_panel()
 	if not crafter.look_locked():
 		_draw_ready(c)
@@ -108,7 +129,8 @@ func _on_spell_created(spell: Dictionary) -> void:
 func _draw_kit_bar() -> void:
 	var y := size.y - 112.0
 	_text(Vector2(26.0, size.y - 148.0), "SPELL KIT", 14, UiTheme.DIM, 3)
-	_text(Vector2(112.0, size.y - 148.0), "%s   F2 to switch" % SpellCrafter.SCHEME_NAMES[crafter.scheme].to_upper(), 14, UiTheme.ACCENT, 3)
+	_text(Vector2(112.0, size.y - 148.0), "%s   %s" % [SpellCrafter.SCHEME_NAMES[crafter.scheme].to_upper(),
+		SpellCrafter.LOADOUT_NAMES[crafter.loadout].to_upper()], 14, UiTheme.ACCENT, 3)
 	for i in crafter.kit.size():
 		var p := Vector2(46.0 + i * 56.0, y)
 		var e: int = crafter.kit[i]
@@ -117,41 +139,95 @@ func _draw_kit_bar() -> void:
 		draw_arc(p, BADGE_RADIUS, 0.0, TAU, 32, SpellBook.ELEMENT_COLORS[e], 2.0, true)
 		_draw_element(e, p, BADGE_RADIUS * 0.6)
 		var under := p + Vector2(0.0, BADGE_RADIUS + 14.0)
-		if crafter.scheme == SpellCrafter.Scheme.NUMBER_MENU:
-			_text_center(under.x, under.y + 5.0, str(i + 1), 15, UiTheme.TEXT, 3)
-		else:
+		if crafter.scheme == SpellCrafter.Scheme.RADIAL:
 			_draw_arrow(under, i, 6.0, UiTheme.TEXT)
-	# Right of the badges and clear of the header line above them.
-	var px := 330.0
-	_text(Vector2(px, y - 34.0), "IN HAND", 12, UiTheme.DIM, 3)
-	if crafter.in_hand.is_empty():
-		_text(Vector2(px, y - 14.0), "none", 16, Color(UiTheme.DIM, 0.6), 4)
-	else:
-		_text(Vector2(px, y - 14.0), str(crafter.in_hand["name"]), 16, SpellBook.color_of(crafter.in_hand), 4)
-	y += 18.0
-	_text(Vector2(px, y - 8.0), "PASSIVE", 12, UiTheme.DIM, 3)
-	if crafter.passive.is_empty():
-		_text(Vector2(px, y + 12.0), "none", 16, Color(UiTheme.DIM, 0.6), 4)
-	else:
-		_text(Vector2(px, y + 12.0), str(crafter.passive["name"]), 16, SpellBook.color_of(crafter.passive), 4)
-	_text(Vector2(26.0, size.y - 52.0), scheme_hint(), 14, UiTheme.DIM, 3)
+		else:
+			_text_center(under.x, under.y + 5.0, _key(SpellCrafter.RUNE_ACTIONS[i]), 15, UiTheme.TEXT, 3)
+	match crafter.loadout:
+		SpellCrafter.Loadout.TWO_HANDS:
+			_draw_hands(y)
+		SpellCrafter.Loadout.HOTBAR:
+			_draw_hotbar()
+		_:
+			_draw_slot_line(Vector2(SLOTS_X, y - 24.0), "IN HAND", crafter.hands[0])
+			_draw_slot_line(Vector2(SLOTS_X, y + 16.0), "PASSIVE", crafter.passive)
+	_text(Vector2(26.0, size.y - 52.0), scheme_hint() + "     F2 / F5: switch", 14, UiTheme.DIM, 3)
 
 
-## What a left click would cast right now, by the crosshair: the code being
-## typed if there is one, otherwise the spell in hand. A sweep around the ring
-## shows the cooldown.
+## A slot's label and the spell in it, right of the kit badges.
+func _draw_slot_line(at: Vector2, label: String, spell: Dictionary, note := "") -> void:
+	_text(at, label, 12, UiTheme.DIM, 3)
+	if not note.is_empty():
+		var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_text(at + Vector2(w + 8.0, 0.0), note, 11, UiTheme.ACCENT, 3)
+	if spell.is_empty():
+		_text(at + Vector2(0.0, 20.0), "none", 16, Color(UiTheme.DIM, 0.6), 4)
+	else:
+		_text(at + Vector2(0.0, 20.0), str(spell["name"]), 16, SpellBook.color_of(spell), 4)
+
+
+## Two hands: each hand with its cast key, the one the next spell replaces
+## marked, then the passive.
+func _draw_hands(y: float) -> void:
+	for hand in 2:
+		var label := "%s HAND (%s)" % ["LEFT" if hand == 0 else "RIGHT", _key(SpellCrafter.HAND_ACTIONS[hand]).to_upper()]
+		var note := "NEXT" if crafter.next_hand == hand else ""
+		_draw_slot_line(Vector2(SLOTS_X + hand * 190.0, y - 24.0), label, crafter.hands[hand], note)
+	_draw_slot_line(Vector2(SLOTS_X, y + 16.0), "PASSIVE", crafter.passive)
+
+
+## Hotbar: four boxes centered at the bottom, under the speed readout
+## (Hud.HOTBAR_LIFT moves that up), each with its key, the selected one
+## raised. Passives show ON; actives darken while cooling down.
+func _draw_hotbar() -> void:
+	var x0 := roundf((size.x - HOTBAR_WIDTH) * 0.5)
+	var y0 := size.y - HOTBAR_BOX - 18.0
+	for i in SpellCrafter.HOTBAR_SIZE:
+		var r := Rect2(x0 + i * (HOTBAR_BOX + HOTBAR_GAP), y0, HOTBAR_BOX, HOTBAR_BOX)
+		var is_selected := i == crafter.selected
+		if is_selected:
+			r.position.y -= 8.0
+		_draw_hotbar_slot(r, i, is_selected)
+
+
+func _draw_hotbar_slot(r: Rect2, i: int, is_selected: bool) -> void:
+	var spell := crafter.bar[i]
+	draw_style_box(_panel_box, r)
+	var col := UiTheme.ACCENT if is_selected else Color(1, 1, 1, 0.16)
+	draw_rect(r, col, false, 3.0 if is_selected else 1.5)
+	_text(r.position + Vector2(6.0, 15.0), _key(SpellCrafter.HOTBAR_ACTIONS[i]), 12, UiTheme.DIM, 2)
+	if spell.is_empty():
+		_text_center(r.get_center().x, r.get_center().y + 6.0, "empty", 12, Color(UiTheme.DIM, 0.5))
+		return
+	var spell_col := SpellBook.color_of(spell)
+	var cooling := crafter.cooldown_fraction(spell)
+	if cooling > 0.0:
+		var h := (r.size.y - 4.0) * cooling
+		draw_rect(Rect2(r.position.x + 2.0, r.end.y - 2.0 - h, r.size.x - 4.0, h), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(r.position.x + 4.0, r.end.y - 8.0, r.size.x - 8.0, 4.0), Color(spell_col, 0.8))
+	var words := str(spell["name"]).split(" ")
+	for w in words.size():
+		var line_y := r.get_center().y + 2.0 + (w - (words.size() - 1) * 0.5) * 15.0
+		_text_center(r.get_center().x, line_y, words[w], 13, spell_col.lightened(0.2), 3)
+	if SpellBook.is_passive(spell):
+		_text(Vector2(r.end.x - 26.0, r.position.y + 15.0), "ON", 11, UiTheme.CYAN, 2)
+
+
+## What a click would cast right now, by the crosshair: the code being typed
+## if there is one, otherwise the spell ready for left click. A sweep around
+## the ring shows the cooldown. With two hands the right hand's spell is
+## named underneath.
 func _draw_ready(c: Vector2) -> void:
 	var typing := not crafter.code.is_empty()
-	var spell := crafter.preview() if typing else crafter.in_hand
-	if typing and spell.is_empty():
-		draw_arc(c, 40.0, 0.0, TAU, 48, Color(RED, 0.6), 2.4, true)
-		_text_center(c.x, c.y + 68.0, "NOTHING", 18, RED, 5)
-		_text_center(c.x, c.y + 86.0, "THREE DIFFERENT ELEMENTS", 12, UiTheme.TEXT, 3)
+	if not typing and crafter.loadout == SpellCrafter.Loadout.TWO_HANDS:
+		_draw_right_hand(c)
+	if typing and _draw_unfinished(c):
 		return
+	var spell := crafter.preview() if typing else crafter.ready_spell(0)
 	if spell.is_empty():
 		return
 	var col := SpellBook.color_of(spell)
-	var how := "LEFT CLICK: SWITCH ON" if SpellBook.is_passive(spell) else "LEFT CLICK"
+	var how := _cast_how(spell, typing)
 	var how_col := UiTheme.TEXT
 	var cooling := crafter.cooldown_fraction(spell)
 	if cooling > 0.0:
@@ -179,6 +255,50 @@ func _draw_ready(c: Vector2) -> void:
 	_text_center(c.x + shake.x, c.y + 86.0, how, 12, how_col, 3)
 
 
+## A code typed so far that casts nothing yet: how many presses are left, or
+## that three different elements make nothing. False if it makes a spell.
+func _draw_unfinished(c: Vector2) -> bool:
+	var left := SpellBook.CODE_LENGTH - crafter.code.size()
+	if left > 0:
+		var col := RED if _blocked_time > 0.0 else UiTheme.TEXT
+		var shake := sin(_time * 70.0) * 5.0 * _blocked_time
+		_text_center(c.x + shake, c.y + 68.0, "%d MORE" % left, 18, col, 5)
+		_text_center(c.x + shake, c.y + 86.0, "ELEMENT" if left == 1 else "ELEMENTS", 12, UiTheme.DIM, 3)
+		return true
+	if not crafter.preview().is_empty():
+		return false
+	draw_arc(c, 40.0, 0.0, TAU, 48, Color(RED, 0.6), 2.4, true)
+	_text_center(c.x, c.y + 68.0, "NOTHING", 18, RED, 5)
+	_text_center(c.x, c.y + 86.0, "THREE DIFFERENT ELEMENTS", 12, UiTheme.TEXT, 3)
+	return true
+
+
+## The words under the ring: which key casts, and where a crafted spell goes.
+func _cast_how(spell: Dictionary, typing: bool) -> String:
+	var two_hands := crafter.loadout == SpellCrafter.Loadout.TWO_HANDS
+	var key := _key(&"spell_cast").to_upper()
+	if two_hands and typing:
+		key = "%s / %s" % [key, _key(&"spell_cast_2").to_upper()]
+	if SpellBook.is_passive(spell):
+		return "%s: SWITCH ON" % key
+	if two_hands and typing:
+		return "%s: INTO %s HAND" % [key, "LEFT" if crafter.next_hand == 0 else "RIGHT"]
+	return key
+
+
+func _draw_right_hand(c: Vector2) -> void:
+	var spell := crafter.ready_spell(1)
+	if spell.is_empty():
+		return
+	var col := SpellBook.color_of(spell)
+	var line := str(spell["name"]).to_upper()
+	var left := crafter.cooldown_left(spell)
+	if left > 0.0:
+		line += "  %.1f s" % left
+		col = Color(col, 0.5)
+	_text_center(c.x, c.y + 108.0, "%s: %s" % [_key(&"spell_cast_2").to_upper(), line], 12, col, 3)
+
+
 func _draw_toast(c: Vector2) -> void:
 	if _toast_time <= 0.0:
 		return
@@ -189,7 +309,7 @@ func _draw_toast(c: Vector2) -> void:
 	_text_center(c.x, y + 30.0, _toast_sub, 16, Color(UiTheme.TEXT, a * 0.9), 5)
 
 
-# --- A. Number code: the mix menu ------------------------------------------------
+# --- Menu first: the mix menu ------------------------------------------------------
 
 func _draw_mix_menu() -> void:
 	var spells := SpellBook.spells_for_kit(crafter.kit)
@@ -199,7 +319,7 @@ func _draw_mix_menu() -> void:
 	var x := rect.position.x + 20.0
 	var y := rect.position.y + 34.0
 	_text(Vector2(x, y), "SPELL MIX", 20, UiTheme.ACCENT)
-	_text(Vector2(x + 128.0, y), "right click closes", 13, UiTheme.DIM)
+	_text(Vector2(x + 128.0, y), "%s closes" % _key(&"spell_menu"), 13, UiTheme.DIM)
 	var slots_y := y + 18.0
 	var failed := crafter.fizzle_time > 0.0 and crafter.code.is_empty()
 	var shown := crafter.fizzle_code if failed else crafter.code
@@ -213,23 +333,31 @@ func _draw_mix_menu() -> void:
 				_draw_element(crafter.kit[slot], r.get_center() + Vector2(0.0, -4.0), 14.0, crafter.fizzle_time, RED)
 			else:
 				_draw_element(crafter.kit[slot], r.get_center() + Vector2(0.0, -4.0), 14.0)
-			_text_center(r.get_center().x, r.end.y - 5.0, str(slot + 1), 12, Color(UiTheme.TEXT, 0.8))
-	var rx := x + 196.0
-	var spell := crafter.preview()
-	if failed:
-		_text(Vector2(rx, slots_y + 20.0), "FIZZLE", 20, Color(RED, crafter.fizzle_time), 5)
-		_text(Vector2(rx, slots_y + 42.0), "three different elements", 13, Color(UiTheme.DIM, crafter.fizzle_time))
-	elif not spell.is_empty():
-		_text(Vector2(rx, slots_y + 20.0), str(spell["name"]), 20, SpellBook.color_of(spell), 5)
-		_text(Vector2(rx, slots_y + 42.0), "%s   LEFT CLICK" % SpellBook.tag(spell), 13, UiTheme.TEXT)
-	elif not crafter.code.is_empty():
-		_text(Vector2(rx, slots_y + 20.0), "NOTHING", 20, RED, 5)
-		_text(Vector2(rx, slots_y + 42.0), "three different elements", 13, UiTheme.DIM)
-	else:
-		_text(Vector2(rx, slots_y + 30.0), "type 1 to 3 digits", 14, UiTheme.DIM)
+			_text_center(r.get_center().x, r.end.y - 5.0, _key(SpellCrafter.RUNE_ACTIONS[slot]), 12, Color(UiTheme.TEXT, 0.8))
+	_draw_mix_status(Vector2(x + 196.0, slots_y), failed)
 	var list_y := slots_y + 92.0
 	_text(Vector2(x, list_y), "YOUR SPELLS", 13, UiTheme.CYAN)
 	_draw_recipe_rows(spells, Vector2(x, list_y + 10.0), rect.size.x - 40.0, row_h, 1.0)
+
+
+## Beside the mix menu's code slots: what the code makes, how many presses
+## are left, or why it fizzled.
+func _draw_mix_status(at: Vector2, failed: bool) -> void:
+	var spell := crafter.preview()
+	var left := SpellBook.CODE_LENGTH - crafter.code.size()
+	if failed:
+		_text(at + Vector2(0.0, 20.0), "FIZZLE", 20, Color(RED, crafter.fizzle_time), 5)
+		_text(at + Vector2(0.0, 42.0), "three different elements", 13, Color(UiTheme.DIM, crafter.fizzle_time))
+	elif not spell.is_empty():
+		_text(at + Vector2(0.0, 20.0), str(spell["name"]), 20, SpellBook.color_of(spell), 5)
+		_text(at + Vector2(0.0, 42.0), "%s   %s" % [SpellBook.tag(spell), _key(&"spell_cast").to_upper()], 13, UiTheme.TEXT)
+	elif crafter.code.is_empty():
+		_text(at + Vector2(0.0, 30.0), "press 3 element keys", 14, UiTheme.DIM)
+	elif left > 0:
+		_text(at + Vector2(0.0, 30.0), "%d more" % left, 18, UiTheme.TEXT, 4)
+	else:
+		_text(at + Vector2(0.0, 20.0), "NOTHING", 20, RED, 5)
+		_text(at + Vector2(0.0, 42.0), "three different elements", 13, UiTheme.DIM)
 
 
 # --- B. Radial: a wheel per pick, opening further out ---------------------------
@@ -262,10 +390,12 @@ func _draw_radial(c: Vector2) -> void:
 	_text_center(center.x, center.y - outer - 12.0, "WHEEL %d OF 3" % (depth + 1), 13, UiTheme.ACCENT, 3)
 	# What letting go and clicking would cast, under the wheel.
 	var now := crafter.preview()
-	var line := "let go of Tab to cancel"
+	var line := "let go of %s to cancel" % _key(&"spell_radial")
 	var line_col := UiTheme.DIM
+	if depth > 0 and now.is_empty():
+		line = "%d more to pick" % (SpellBook.CODE_LENGTH - depth)
 	if not now.is_empty():
-		line = "let go, then left click: %s" % str(now["name"])
+		line = "let go, then %s: %s" % [_key(&"spell_cast").to_lower(), str(now["name"])]
 		line_col = SpellBook.color_of(now).lightened(0.3)
 	_text_center(center.x, center.y + outer + 22.0, line, 14, line_col, 3)
 
@@ -285,7 +415,8 @@ func _draw_radial_crumbs(c: Vector2, center: Vector2) -> void:
 		_draw_element(e, crumbs[i], 14.0)
 
 
-## One of the open wheel's four picks, labelled with what it would make.
+## One of the open wheel's four picks, labelled with the spell it leads to,
+## or with its element while it could still lead to more than one.
 func _draw_radial_slot(center: Vector2, outer: float, slot: int, hover: int) -> void:
 	var p := center + DIRS[slot] * WHEEL_RADIUS * 0.64
 	if slot >= crafter.kit.size():
@@ -293,8 +424,8 @@ func _draw_radial_slot(center: Vector2, outer: float, slot: int, hover: int) -> 
 		return
 	var e: int = crafter.kit[slot]
 	var col: Color = SpellBook.ELEMENT_COLORS[e]
-	var result := crafter.spell_if_added(slot)
-	var blocked := result.is_empty()
+	var options := crafter.spells_if_added(slot)
+	var blocked := options.is_empty()
 	var hovered := hover == slot and not blocked
 	var a := 0.3 if blocked else 1.0
 	if hovered:
@@ -308,8 +439,10 @@ func _draw_radial_slot(center: Vector2, outer: float, slot: int, hover: int) -> 
 	var label_y := p.y + r + 17.0 if slot != 0 else p.y - r - 9.0
 	if blocked:
 		_text_center(p.x, label_y, "nothing", 13, Color(UiTheme.DIM, 0.6), 3)
+	elif options.size() == 1:
+		_text_center(p.x, label_y, str(options[0]["name"]), 15, SpellBook.color_of(options[0]).lightened(0.2), 4)
 	else:
-		_text_center(p.x, label_y, str(result["name"]), 15, SpellBook.color_of(result).lightened(0.2), 4)
+		_text_center(p.x, label_y, SpellBook.ELEMENT_NAMES[e], 13, Color(col, 0.8), 3)
 
 
 func _draw_sector(c: Vector2, r_in: float, r_out: float, mid: float, col: Color) -> void:
@@ -322,7 +455,7 @@ func _draw_sector(c: Vector2, r_in: float, r_out: float, mid: float, col: Color)
 	draw_colored_polygon(pts, col)
 
 
-# --- C. Arrow keys: code strip by the crosshair --------------------------------------
+# --- Keys always live: code strip by the crosshair ------------------------------
 
 func _draw_code_strip(c: Vector2) -> void:
 	var failed := crafter.fizzle_time > 0.0 and crafter.code.is_empty()
@@ -349,13 +482,13 @@ func _draw_recipe_panel() -> void:
 	var rect := Rect2(26.0, size.y * 0.24, 360.0, 56.0 + spells.size() * row_h)
 	draw_style_box(_panel_box, rect)
 	_text(rect.position + Vector2(18.0, 28.0), "YOUR SPELLS", 14, UiTheme.CYAN)
-	_text(rect.position + Vector2(140.0, 28.0), "left click casts", 12, UiTheme.DIM)
+	_text(rect.position + Vector2(140.0, 28.0), "%s casts" % _key(&"spell_cast").to_lower(), 12, UiTheme.DIM)
 	_draw_recipe_rows(spells, rect.position + Vector2(18.0, 38.0), rect.size.x - 36.0, row_h, 0.95)
 
 
-## One row per spell: the keys that make it (a colored badge per element, so
-## one for a pure spell, two for a pair), its name and its type. Rows the code
-## typed so far can no longer reach are dimmed.
+## One row per spell: the three keys that make it (a colored badge per
+## press: a pure spell's key three times, a pair's first key twice), its name
+## and its type. Rows the code typed so far can no longer reach are dimmed.
 func _draw_recipe_rows(spells: Array[Dictionary], origin: Vector2, width: float, row_h: float, alpha: float) -> void:
 	var partial := crafter.elements_of(crafter.code)
 	var now := crafter.preview()
@@ -367,12 +500,10 @@ func _draw_recipe_rows(spells: Array[Dictionary], origin: Vector2, width: float,
 		var is_now: bool = not now.is_empty() and now["id"] == spell["id"]
 		if is_now:
 			draw_rect(Rect2(origin.x - 8.0, mid - row_h * 0.5 + 1.0, width + 16.0, row_h - 2.0), Color(SpellBook.color_of(spell), 0.2))
-		var slots := SpellBook.slots_of(spell, crafter.kit)
+		var slots := SpellBook.recipe_slots(spell, crafter.kit)
 		var r := minf(row_h * 0.34, 9.0)
-		_draw_key(slots[0], Vector2(origin.x + r, mid), r, a)
-		if slots.size() > 1:
-			_text_center(origin.x + r * 3.0 + 1.5, mid + 5.0, "+", 14, Color(UiTheme.TEXT, a))
-			_draw_key(slots[1], Vector2(origin.x + r * 5.0 + 3.0, mid), r, a)
+		for k in slots.size():
+			_draw_key(slots[k], Vector2(origin.x + r + k * (r * 2.0 + 3.0), mid), r, a)
 		var name_x := origin.x + r * 6.0 + 18.0
 		var name_col := SpellBook.color_of(spell).lightened(0.25)
 		_text(Vector2(name_x, mid + 6.0), str(spell["name"]), 16, Color(name_col, a))
@@ -381,13 +512,28 @@ func _draw_recipe_rows(spells: Array[Dictionary], origin: Vector2, width: float,
 
 # --- Drawing helpers -------------------------------------------------------------
 
-## A key badge: the element's color, with the digit or arrow that types it.
+## A key badge: the element's color, with the key or radial arrow that
+## types it.
 func _draw_key(slot: int, at: Vector2, r: float, alpha: float) -> void:
 	draw_circle(at, r, Color(SpellBook.ELEMENT_COLORS[crafter.kit[slot]], alpha))
-	if crafter.scheme == SpellCrafter.Scheme.NUMBER_MENU:
-		_text_center(at.x, at.y + r * 0.5, str(slot + 1), int(r * 1.45), Color(INK, alpha))
-	else:
+	if crafter.scheme == SpellCrafter.Scheme.RADIAL:
 		_draw_arrow(at, slot, r * 0.6, Color(INK, alpha))
+	else:
+		var label := _key(SpellCrafter.RUNE_ACTIONS[slot])
+		var font_size := int(r * 1.45) if label.length() <= 1 else int(r * 0.9)
+		_text_center(at.x, at.y + r * 0.5, label, font_size, Color(INK, alpha))
+
+
+## The first key bound to an action, for labels.
+func _key(action: StringName) -> String:
+	return GameSettings.key_label(action).get_slice(" / ", 0)
+
+
+func _rune_keys() -> String:
+	var keys := PackedStringArray()
+	for a in SpellCrafter.RUNE_ACTIONS:
+		keys.append(_key(a))
+	return " ".join(keys)
 
 
 func _draw_arrow(at: Vector2, slot: int, s: float, col: Color) -> void:

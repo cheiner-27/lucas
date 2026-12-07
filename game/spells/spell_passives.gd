@@ -1,6 +1,7 @@
 class_name SpellPassives
 extends Node3D
-## What the passive slot does in the world, while that passive is on:
+## What each passive does in the world while it is on (several can be on at
+## once with the hotbar):
 ## - Radiant Aura burns enemies near you, in a ring that grows with your speed.
 ## - Kindled Souls makes every enemy you kill explode a moment later, so
 ##   crowds go up in chains.
@@ -62,9 +63,9 @@ func aura_radius() -> float:
 
 func _physics_process(delta: float) -> void:
 	_time += delta
-	if player.passive == &"radiant_aura" and swarm:
+	if player.has_passive(&"radiant_aura") and swarm:
 		swarm.burn(player.global_position + Vector3.UP * 0.6, aura_radius(), settings.aura_dps, delta)
-	if player.passive == &"slipstream" and player.state == Player.State.SLIDE:
+	if player.has_passive(&"slipstream") and player.state == Player.State.SLIDE:
 		if swarm:
 			swarm.damage_sphere(player.global_position + Vector3.UP * 0.5, settings.slip_radius,
 				settings.slip_dps * delta, settings.slip_knockback, 3.0)
@@ -78,7 +79,7 @@ func _physics_process(delta: float) -> void:
 
 ## The aura ring follows the camera's smoothed body, so it moves every frame.
 func _process(_delta: float) -> void:
-	_aura.visible = player.passive == &"radiant_aura"
+	_aura.visible = player.has_passive(&"radiant_aura")
 	if not _aura.visible:
 		return
 	var r := aura_radius()
@@ -88,7 +89,7 @@ func _process(_delta: float) -> void:
 
 
 func _on_enemy_died(at: Vector3) -> void:
-	if player.passive == &"kindled_souls":
+	if player.has_passive(&"kindled_souls"):
 		_souls.append({"at": at, "wait": settings.souls_delay})
 
 
@@ -119,7 +120,7 @@ func pending_souls() -> int:
 
 ## Mirage: a decoy appears where the blink began.
 func _on_blink_started(_direction: Vector3) -> void:
-	if player.passive != &"mirage":
+	if not player.has_passive(&"mirage"):
 		return
 	var at := player.global_position
 	# See-through but not glowing, so it stands out against a bright sky.

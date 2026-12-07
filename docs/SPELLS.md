@@ -1,20 +1,20 @@
 # Spell crafting
 
-**Status:** all 21 spells work, so any kit has something to experiment with. Try the attacks on the enemies in the combat run ([SWARM.md](SWARM.md)). The list itself is still a proposal: names, numbers and rules are open (see the decisions below). The three ways of typing a code are all playable.
+**Status:** all 21 spells work, so any kit has something to experiment with. Try the attacks on the enemies in the combat run ([SWARM.md](SWARM.md)). The list itself is still a proposal: names, numbers and rules are open (see the decisions below). Three ways of typing a code and three ways of keeping spells are all playable, in any combination (see [the prototypes](#the-prototypes)).
 
 ## How crafting works
 
 - **Six elements:** Fire, Water, Ground, Air, Light, Dark.
-- **Kit:** at the start of a run you pick 4 of them. The order you pick them in sets their keys: 1, 2, 3, 4 for the number code, and up, right, down, left for the radial and the arrow keys.
-- **Code:** one to three presses, each adding an element from your kit. **Left click confirms**, casting whatever the code makes at that moment, so a pair spell needs only its two elements.
-- **The spell stays in hand.** After a cast, a left click with no code typed casts the same spell again. Typing a new code and clicking swaps it.
+- **Kit:** at the start of a run you pick 4 of them. The order you pick them in sets their keys: element keys 1 to 4 (by default the keys 1, 2, 3, 4), and up, right, down, left in the radial.
+- **Code:** three presses, each adding an element from your kit. **A click confirms** and casts what the code makes. A click on a code of one or two presses is refused and the code is kept, so you can finish it; the crosshair says how many presses are left.
+- **The spell is kept.** A crafted spell goes into a slot (which one depends on the slot layout below), and a click with no code typed casts it again.
 - **Cooldowns.** Each spell has its own cooldown, shown as a sweep around the crosshair ring and as "READY IN 0.4 s". A click during it is refused. Switching a passive on has a 0.5 s cooldown.
 - **What a code makes** depends only on which elements are in it:
-  - One element (pressed once or more) makes that element's **pure spell**. Fire is Fireball.
-  - Two different elements, in any order or amount, make their **pair spell**. Fire, Air and Air, Fire are both Blast Jump.
+  - The same element three times makes that element's **pure spell**. Fire, Fire, Fire is Fireball.
+  - Two different elements, either one twice and in any order, make their **pair spell**. Fire, Fire, Air and Air, Fire, Air are both Blast Jump. The recipe lists show a pair as its first key twice, then the second (1 1 2).
   - Three different elements make nothing yet, and fizzle when clicked (see the decisions below).
 - A fourth press starts a new code.
-- **Active** spells fire on the click. **Passive** spells stay on: you have one passive slot, and casting another passive replaces it.
+- **Active** spells fire on the click. **Passive** spells stay on: with one or two hands you have one passive slot, and casting another passive replaces it; on the hotbar every passive in a slot is on.
 - **Aimed** spells (Void Tether, Eclipse Step, Meteor Dive, Quagmire and Undertow) need something in range under the crosshair. With nothing in range the click is refused and the code is kept, so you can aim and click again. Burrow and Stone Spring need ground (see below) and are refused the same way.
 
 So any kit can make 10 spells: 4 pure spells and 6 pair spells.
@@ -23,18 +23,18 @@ So any kit can make 10 spells: 4 pure spells and 6 pair spells.
 
 Numbers are the defaults in `spells/spell_settings.gd`; every one is on the Spells tuning page. For scale: blink is 9 m, a jump is 1.4 m, sprint is 12 m/s, and basic enemies have 30 health.
 
-### Pure spells (one element)
+### Pure spells (one element, three times)
 
 | Code | Spell | Type | What it does |
 | --- | --- | --- | --- |
-| Fire | **Fireball** | Active, attack | A bolt flies at 38 m/s to whatever is under the crosshair and explodes on the first wall or enemy: 45 damage in a 4 m blast (half at the edge), knocking enemies back. 0.6 s cooldown. The everyday attack: the middle of the blast kills. |
-| Water | **Tidal Wave** | Active, attack | A 6 m wide wave rolls 20 m forward at 16 m/s. Enemies it meets are picked up and carried along with it, taking 30 damage a second. It breaks on walls. 2.5 s cooldown. Push a crowd away, or into a line for Sunlance. |
-| Ground | **Quake** | Active, attack | On the ground: 50 damage in an 8 m blast around you, throwing enemies back and up. In the air you slam down at 32 m/s first, and the blast grows with how hard you land (+0.12 m per m/s). 3 s cooldown. |
-| Air | **Updraft** | Active, movement | Wind throws you 9 m straight up, from the ground or in mid-air. You keep your horizontal speed. 2 s cooldown. |
-| Light | **Sunlance** | Active, attack | An instant beam along the crosshair, out to 40 m or the first wall: 70 damage to every enemy within 1 m of the line. 1.2 s cooldown. |
-| Dark | **Black Hole** | Active, attack | An orb drifts forward at 9 m/s, stopping at walls, and drags every enemy within 9 m toward it for 3 s, hurting the ones close in. Then it implodes: 90 damage in 5 m. 6 s cooldown. |
+| Fire x3 | **Fireball** | Active, attack | A bolt flies at 38 m/s to whatever is under the crosshair and explodes on the first wall or enemy: 45 damage in a 4 m blast (half at the edge), knocking enemies back. 0.6 s cooldown. The everyday attack: the middle of the blast kills. |
+| Water x3 | **Tidal Wave** | Active, attack | A 6 m wide wave rolls 20 m forward at 16 m/s. Enemies it meets are picked up and carried along with it, taking 30 damage a second. It breaks on walls. 2.5 s cooldown. Push a crowd away, or into a line for Sunlance. |
+| Ground x3 | **Quake** | Active, attack | On the ground: 50 damage in an 8 m blast around you, throwing enemies back and up. In the air you slam down at 32 m/s first, and the blast grows with how hard you land (+0.12 m per m/s). 3 s cooldown. |
+| Air x3 | **Updraft** | Active, movement | Wind throws you 9 m straight up, from the ground or in mid-air. You keep your horizontal speed. 2 s cooldown. |
+| Light x3 | **Sunlance** | Active, attack | An instant beam along the crosshair, out to 40 m or the first wall: 70 damage to every enemy within 1 m of the line. 1.2 s cooldown. |
+| Dark x3 | **Black Hole** | Active, attack | An orb drifts forward at 9 m/s, stopping at walls, and drags every enemy within 9 m toward it for 3 s, hurting the ones close in. Then it implodes: 90 damage in 5 m. 6 s cooldown. |
 
-### Pair spells (two elements, any order)
+### Pair spells (two elements, either one twice, any order)
 
 | Code | Spell | Type | What it does |
 | --- | --- | --- | --- |
@@ -69,40 +69,72 @@ While your code makes an aimed spell, a marker shows the target: an orb where th
 ## Decisions for you
 
 1. **Should order matter?** This list uses ingredients only. The options:
-   - *Ingredients* (this list): order and amounts do not matter. Easiest to learn; 21 spells cover every kit.
-   - *Ratios*: amounts matter, so 2 Fire + 1 Air and 1 Fire + 2 Air are different spells. 36 spells; more depth, more to learn. With the click to confirm, this would also mean pressing Fire twice makes a stronger Fireball.
+   - *Ingredients* (this list): order does not matter, and a pair can use either element twice. Easiest to learn; 21 spells cover every kit.
+   - *Ratios*: amounts matter, so Fire, Fire, Air and Fire, Air, Air are different spells. 36 spells; more depth, more to learn.
    - *Exact codes*, like Helldivers: each spell has one exact sequence and every other sequence does nothing. Memorizing is the skill; only hand-picked codes work.
 2. **Three different elements** (for example Fire, Water, Air) currently fizzle. They could become 20 rare "ultimate" spells later.
-3. **Passives:** one slot (this list), or more?
+3. **Passives:** one slot (one hand, two hands), or as many as you put on the hotbar? Both are playable now.
 4. **Limits:** now that your spell stays in hand, typing is no longer the limit, so each spell has a cooldown (tunable). Is a cooldown per spell right, or would a shared mana bar feel better?
 5. **Kit size:** 4 is assumed from the 1 to 4 digits.
 
-## The input prototypes
+## The prototypes
 
-Three ways to type a code, to find out which feels best. Switch between them with **F2**, or in the Esc menu, where you also pick your kit.
+Two settings, switched separately, in the Esc menu or with **F2** (typing) and **F5** (slots). Any typing works with any slot layout.
 
-| Prototype | How it works | Movement while crafting |
+### How you type a code
+
+| Typing | How it works | Movement while crafting |
 | --- | --- | --- |
-| **A. Number code** (default) | Right click opens the mix menu, which lists every spell your kit makes and the keys for it. Press 1 to 3 digits, then left click to cast; the menu closes. Right click again closes it without casting. With the menu closed, left click casts the spell in hand. | Full, and you can aim while the menu is open. Right click no longer blinks in this mode (E and mouse button 4 still do). |
-| **B. Radial** | Hold Tab and flick the mouse toward an element. Each pick opens the next wheel further out in that direction, and every direction is labeled with the spell it would make. Directions that would make nothing cannot be picked. Let go of Tab when the label says what you want: the wheel closes and the code stays, so you can aim, then left click to cast. Tapping Tab clears the code. | Full, but the mouse cannot turn you while the wheel is open. |
-| **C. Arrow keys** | Press 1 to 3 arrow keys at any time; a recipe list appears while you type. Left click casts. The code waits for the click with no time limit, so you can aim first. | WASD only; the arrow keys stop moving you in this mode. |
+| **Menu first** (default) | The menu key (Q) opens the mix menu, which lists every spell your kit makes and the keys for it. Press 3 element keys, then click to cast; the menu closes. The menu key again closes it without casting. With the menu closed, element keys do nothing and a click casts the spell you have ready. | Full, and you can aim while the menu is open. |
+| **Keys always live** | Element keys type at any time; a recipe list appears while you type. The menu key shows or hides the recipe list and keeps the code. The code waits for the click with no time limit, so you can aim first. | Full. |
+| **Radial** | Hold Tab and flick the mouse toward an element. Each pick opens the next wheel further out in that direction, and every direction is labeled with the spell it leads to, or with its element while it could still lead to more than one. Directions that would make nothing cannot be picked. The third pick closes the wheel. Let go of Tab when the label says what you want: the wheel closes and the code stays, so you can aim, then click to cast. Tapping Tab clears the code. | Full, but the mouse cannot turn you while the wheel is open. |
 
 **Radial sensitivity.** A pick needs the mouse movement that would turn your view 14 degrees at your mouse sensitivity (about 200 counts at the default 0.07), so it feels the same at any mouse DPI. After each pick the mouse is ignored for 0.15 s, so the end of a flick cannot pick again in the next wheel. Both numbers are constants at the top of `spells/spell_crafter.gd`.
 
-In every prototype, the crosshair shows what a left click would cast (the code being typed, or else the spell in hand, with its cooldown) and the staff crystal takes that spell's color. The kit bar at the bottom left shows the spell in hand and the passive.
+### Where crafted spells go
 
-Gamepad (mapped, but not yet tried with a controller): the left bumper opens the mix menu (A) or the radial (B), the D-pad types the code (A and C) or picks in the radial (B, which also takes the right stick), and the right trigger casts.
+| Slots | What you have | Casting | What a new spell replaces |
+| --- | --- | --- | --- |
+| **One hand** (default) | One active spell in hand, one passive | Left click | An active replaces the one in hand; a passive replaces the passive |
+| **Two hands** | Two active spells, one passive | Left click casts the left hand, right click the right | Actives go left, then right, then left again, whichever click crafts them; a passive replaces the passive and skips no hand |
+| **Hotbar** | Four slots, each active or passive | Left click casts the selected slot (a passive slot casts nothing) | The first empty slot, otherwise the selected one. Every passive on the bar is on |
+
+On the hotbar, Z, X, F and G select slots 1 to 4 and the mouse wheel steps through them, wrapping round. A crafted active spell becomes the selected slot, so the next click recasts it; a crafted passive leaves the selection where it was. A spell already on the bar can be crafted into a second slot. With two hands, right click casts instead of blinking (E and mouse button 4 still blink).
+
+Switching slot layout or changing your kit empties every slot, passives included. In the game you keep one kit per run, so a kit only changes while trying kits out.
+
+### Keys
+
+Every keyboard and mouse key can be rebound in **Esc > Controls**: click an action, then press the key or mouse button you want (Esc cancels). Keys that two actions share are flagged in red, except right click on blink and the right hand, which share it on purpose. Bindings are saved with your settings; "Reset all to defaults" undoes them. Gamepad buttons are not rebindable yet.
+
+| Action | Default |
+| --- | --- |
+| Cast (left hand, selected slot, or code) | Left click |
+| Cast right hand (two hands only) | Right click |
+| Spell menu | Q |
+| Spell radial (hold) | Tab |
+| Element keys 1 to 4 | 1, 2, 3, 4 |
+| Hotbar slots 1 to 4 | Z, X, F, G |
+| Hotbar next and previous | Mouse wheel down and up |
+| Switch typing, switch slots | F2, F5 |
+
+The crosshair shows what a click would cast (the code being typed, how many presses it still needs, or else the spell ready to cast, with its cooldown); with two hands, the right hand's spell is named under it. The staff crystal takes that spell's color. The bar at the bottom left shows your kit with its keys, then your slots: the hand and passive, or both hands with the one the next spell replaces marked NEXT. The hotbar is four boxes centered at the bottom, under the speed readout, which moves up to make room. Key names everywhere, the H help panel included, follow your bindings. The help panel leaves out moving, looking and the spell keys.
+
+Gamepad (mapped, but not yet tried with a controller): the left bumper opens the mix menu or the radial, the D-pad types elements (up, right, down, left are elements 1 to 4) or picks in the radial (which also takes the right stick), the right trigger casts and the left trigger casts the right hand. The hotbar has no gamepad buttons yet.
 
 ## Tests
 
-`tests/test_runner.gd` has 34 spell tests and 7 swarm tests alongside the 30 movement tests.
+`tests/test_runner.gd` has 37 spell tests and 7 swarm tests alongside the 30 movement tests.
 
-- **Crafting:** the table has one pure spell per element and one spell per pair; codes ignore order and repeats; every one of the 15 kits keeps the balance promise above.
-- **In hand and cooldowns:** a cast spell stays in hand and recasts with a click, a click during its cooldown is refused, a passive doesn't replace it, a new code swaps it, and a kit that can no longer make it drops it.
-- **Each prototype's input flow:** this includes the radial's pick distance, the pause after a pick, release to keep and tap to clear.
+- **Crafting:** the table has one pure spell per element and one spell per pair; codes need exactly three presses and ignore order; a pair works with either element twice; recipes list as 1 1 1 and 1 1 2; every one of the 15 kits keeps the balance promise above.
+- **In hand and cooldowns:** a cast spell stays in hand and recasts with a click, a click during its cooldown is refused, a passive doesn't replace it, a new code swaps it, and a new kit empties the hand and the passive slot.
+- **Each typing's input flow:** a click on an unfinished code is refused and keeps it; the radial's pick distance, the pause after a pick, labels that name the one spell a pick leads to, release to keep and tap to clear.
+- **Two hands:** new spells alternate left, right, left whichever click crafts them, a passive skips no hand, and each click casts its hand. Right click is not a cast in the other layouts.
+- **Hotbar:** spells fill empty slots, then replace the selected one; every passive on the bar is on, and goes off when replaced; slot keys and the wheel select, wrapping round; a click casts the selected slot, and nothing on a passive.
 - **Aimed spells:** a click with nothing in range is refused and keeps the code.
-- **Resets:** pausing, or switching prototype or kit, starts clean.
-- **Bindings:** right click and the arrow keys follow the live prototype.
+- **Resets:** pausing, or switching typing, slots or kit, starts clean; slots and kit changes empty every slot, passives included.
+- **Bindings:** right click blinks except with two hands, and the defaults (Q, Z X F G) are in place.
+- **Rebinding:** a new key replaces an action's keyboard and mouse keys but keeps its gamepad button, the label follows, a key two actions share is flagged, a real key press reaches the crafter, and reset brings the defaults back.
 - **Casting path:** a spell requested by the crafter reaches the player on the next tick.
 - **Void Tether:** reels you to the anchor at full speed, keeps your speed when you jump off, and does nothing out of range.
 - **Eclipse Step:** lands you on floors, on ledges and in front of tall walls, keeping your speed. A random-aim test in a room full of boxes checks it never leaves you inside geometry or outside the room.
@@ -131,12 +163,14 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 | Path | What it is |
 | --- | --- |
 | `spells/spell_book.gd` | The elements and the spell list above, and the rule that turns a code into a spell. Change the list here and in this document together. |
-| `spells/spell_crafter.gd` | Your kit, the code being typed, the spell in hand, cooldowns and the passive slot. Reads input for whichever prototype is active and reports a cast. |
+| `spells/spell_crafter.gd` | Your kit, the code being typed, the slots (hands, passive, hotbar), cooldowns and which passives are on. Reads input for the live typing and slot layout and reports a cast. |
 | `player/player.gd` | Carries out every spell that moves you, under "Spells": the GRAPPLE and BURROW states, the teleport, Quake's slam, Updraft, Blast Jump, Steam Jet, Meteor Dive, Stone Spring's launch and Flash Step (a dash in the BLINK state). Also Slipstream's slides and Mirage's extra charge. Casts arrive in the `InputFrame` like any other button, so tests use the same path. |
 | `spells/spell_combat.gd` | Carries out the attacks (Fireball, Tidal Wave, Sunlance, Black Hole, Quagmire, Undertow, Crystal Sentry, Quake's blast) and what the movement spells hit or leave behind: their explosions, Steam Jet's exhaust, Stone Spring's pillar, Burrow's burst and Flash Step's cut. Hits go to the swarm when the level has one. |
 | `spells/spell_passives.gd` | Radiant Aura, Kindled Souls, Slipstream's knock-aside and Mirage's decoys. |
 | `spells/spell_settings.gd`, `spells/spell_default.tres` | Every spell's numbers, cooldowns included: the Spells tab of the F1 panel, and its defaults. |
-| `ui/spell_hud.gd` | The mix menu, the radial's wheels, the code strip by the crosshair and the kit bar. |
+| `ui/spell_hud.gd` | The mix menu, the radial's wheels, the code strip by the crosshair, the kit bar and the slots (hands or hotbar). |
 | `spells/spell_fx.gd`, `audio/spell_audio.gd` | The tether, the aim markers, the teleport bursts, Updraft's wind, Meteor Dive's trail and Burrow's dirt, and synthesized sounds for every spell. |
-| `core/game_settings.gd` | Saves the live prototype and your kit, and swaps the two shared bindings (right click, arrow keys) when the prototype changes. |
-| `ui/pause_menu.gd` | The prototype picker and kit picker in the Esc menu. |
+| `core/game_settings.gd` | Saves the live typing, slot layout, kit and key bindings; rebuilds the input map from your bindings, and takes right click off blink with two hands. |
+| `ui/pause_menu.gd` | The typing, slots and kit pickers in the Esc menu. |
+| `ui/controls_menu.gd` | The Controls list in the Esc menu, for rebinding keys. |
+| `tools/setup_input_map.gd` | Writes the default bindings into `project.godot`. |

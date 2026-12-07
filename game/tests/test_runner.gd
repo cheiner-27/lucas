@@ -40,8 +40,9 @@ func _ready() -> void:
 		test_landing_slide_keeps_speed, test_landing_slide_is_boosted,
 		test_crouch_under_ceiling, test_fuzz_no_escape,
 		test_spell_table, test_spell_codes_ignore_order, test_spell_every_kit_is_playable,
-		test_spell_number_code, test_spell_radial, test_spell_arrow_keys, test_spell_aimed_needs_target,
-		test_spell_crafter_resets, test_spell_bindings_follow_prototype, test_spell_request_reaches_player,
+		test_spell_menu_first, test_spell_radial, test_spell_keys_always_live, test_spell_aimed_needs_target,
+		test_spell_crafter_resets, test_spell_bindings, test_spell_rebinding, test_spell_request_reaches_player,
+		test_spell_two_hands, test_spell_hotbar,
 		test_tether_pulls_to_anchor, test_tether_jump_release_keeps_speed, test_tether_out_of_range,
 		test_eclipse_step_to_floor, test_eclipse_step_onto_ledge, test_eclipse_step_never_inside_walls,
 		test_spell_stays_in_hand, test_quake_on_ground, test_quake_slam_from_air,
@@ -881,12 +882,13 @@ const AIR := SpellBook.Element.AIR
 const DARK := SpellBook.Element.DARK
 
 
-## A crafter with the kit Air, Fire, Water, Dark: keys 1-4 and up, right,
-## down, left in that order.
-func _crafter(scheme: SpellCrafter.Scheme) -> SpellCrafter:
+## A crafter with the kit Air, Fire, Water, Dark: element keys 1-4 (and the
+## radial's up, right, down, left) in that order.
+func _crafter(scheme: SpellCrafter.Scheme, loadout := SpellCrafter.Loadout.ONE_HAND) -> SpellCrafter:
 	var c := SpellCrafter.new()
 	c.kit = [AIR, FIRE, WATER, DARK]
 	c.scheme = scheme
+	c.loadout = loadout
 	c.radial_sensitivity = 0.1 # degrees per mouse count, independent of saved settings
 	world.add_child(c)
 	return c
@@ -945,15 +947,19 @@ func test_spell_table() -> void:
 
 
 func test_spell_codes_ignore_order() -> void:
-	check(_id(SpellBook.spell_for([FIRE])) == &"fireball", "one press of Fire is Fireball")
-	check(_id(SpellBook.spell_for([FIRE, FIRE, FIRE])) == &"fireball", "repeats change nothing")
-	for code: Array in [[FIRE, AIR], [AIR, FIRE], [FIRE, AIR, AIR], [AIR, FIRE, FIRE]]:
+	check(_id(SpellBook.spell_for([FIRE, FIRE, FIRE])) == &"fireball", "Fire three times is Fireball")
+	for code: Array in [[FIRE], [FIRE, FIRE], [FIRE, AIR], []]:
+		check(SpellBook.spell_for(code).is_empty(), "%s: fewer than three presses make nothing" % [code])
+	for code: Array in [[FIRE, AIR, AIR], [AIR, FIRE, FIRE], [FIRE, FIRE, AIR], [AIR, FIRE, AIR]]:
 		check(_id(SpellBook.spell_for(code)) == &"blast_jump", "%s should make Blast Jump" % [code])
 	check(SpellBook.spell_for([FIRE, WATER, AIR]).is_empty(), "three different elements make nothing yet")
-	check(SpellBook.spell_for([]).is_empty(), "no presses make nothing")
-	var blast := SpellBook.spell_for([FIRE, AIR])
+	var blast := SpellBook.spell_for([FIRE, AIR, AIR])
 	check(SpellBook.can_finish([FIRE, FIRE], blast), "Fire, Fire can still become Blast Jump")
 	check(not SpellBook.can_finish([FIRE, WATER], blast), "Fire, Water cannot become Blast Jump")
+	check(not SpellBook.can_finish([FIRE, FIRE, FIRE], blast), "a finished Fireball code is not Blast Jump")
+	var kit := [AIR, FIRE, WATER, DARK]
+	check(SpellBook.recipe_slots(SpellBook.by_id(&"fireball"), kit) == [1, 1, 1], "a pure recipe is one key three times")
+	check(SpellBook.recipe_slots(blast, kit) == [0, 0, 1], "a pair recipe is its first key twice, then the second")
 
 
 ## The promise docs/SPELLS.md makes: every kit of 4 makes 10 spells, at least
@@ -993,19 +999,21 @@ func _check_kit_is_playable(kit: Array) -> void:
 	check(attacks >= 3, "%s has %d active attacks" % [names, attacks])
 
 
-func test_spell_number_code() -> void:
-	var c := _crafter(SpellCrafter.Scheme.NUMBER_MENU)
+func test_spell_menu_first() -> void:
+	var c := _crafter(SpellCrafter.Scheme.MENU)
 	var rec := {"created": [], "fizzles": 0}
 	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
 	c.fizzled.connect(func() -> void: rec["fizzles"] += 1)
-	check(not _act(c, &"rune_1"), "digits do nothing while the mix menu is closed")
+	check(not _act(c, &"rune_1"), "element keys do nothing while the mix menu is closed")
 	check(not _act(c, &"spell_cast"), "left click does nothing while the mix menu is closed")
 	_act(c, &"spell_menu")
-	check(c.menu_open, "right click should open the mix menu")
-	_act(c, &"rune_2") # Fire
-	check(_id(c.preview()) == &"fireball", "one digit already makes the pure spell")
+	check(c.menu_open, "the menu key should open the mix menu")
+	_keys(c, [&"rune_2", &"rune_2"]) # Fire, Fire
+	check(c.preview().is_empty(), "two keys make nothing yet")
+	check(_act(c, &"spell_cast") and c.code == [1, 1] and rec["created"].is_empty() and rec["fizzles"] == 0,
+		"a click on two keys is refused and keeps the code")
 	_act(c, &"rune_1") # and Air
-	check(_id(c.preview()) == &"blast_jump", "two digits make the pair spell, no third press needed")
+	check(_id(c.preview()) == &"blast_jump", "Fire, Fire, Air makes the pair spell")
 	_act(c, &"spell_cast")
 	check(rec["created"] == [&"blast_jump"], "left click should cast Blast Jump, got %s" % [rec["created"]])
 	check(not c.menu_open and c.code.is_empty(), "casting closes the menu and clears the code")
@@ -1015,12 +1023,12 @@ func test_spell_number_code() -> void:
 	_act(c, &"spell_cast")
 	check(rec["fizzles"] == 1 and c.code.is_empty(), "...and fizzle on the click")
 	check(c.menu_open, "a fizzle leaves the menu open to try again")
-	_keys(c, [&"rune_1", &"rune_3"]) # Air, Water: a passive
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: a passive
 	_act(c, &"spell_cast")
 	check(_id(c.passive) == &"slipstream", "a cast passive should take the passive slot")
 	_act(c, &"spell_menu")
 	_keys(c, [&"rune_4", &"rune_4", &"rune_4", &"rune_2"])
-	check(c.code == [1], "a fourth digit starts a new code, got %s" % [c.code])
+	check(c.code == [1], "a fourth key starts a new code, got %s" % [c.code])
 	_act(c, &"spell_menu")
 	check(not c.menu_open and c.code.is_empty(), "closing the menu drops the code")
 
@@ -1042,13 +1050,26 @@ func test_spell_radial() -> void:
 	check(c.code == [1], "the end of a flick must not pick again, code is %s" % [c.code])
 	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
 	_flick(c, Vector2(0.0, -200.0)) # up: Air
-	check(c.code == [1, 0] and _id(c.preview()) == &"blast_jump", "right then up should make Blast Jump")
+	check(c.code == [1, 0] and c.preview().is_empty(), "right then up is two picks, not a spell yet")
+	check(c.spells_if_added(0).size() == 1 and _id(c.spells_if_added(0)[0]) == &"blast_jump",
+		"after Fire, Air, every pick but Water leads to Blast Jump")
 	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
 	_flick(c, Vector2(0.0, 200.0)) # down: Water, which would make three different elements
 	check(rec["blocked"] == 1 and c.code.size() == 2, "a direction that makes nothing cannot be picked")
 	_act(c, &"spell_radial", false)
 	check(not c.menu_open and not c.look_locked(), "letting go of Tab closes the wheel and frees the view")
-	check(c.code == [1, 0], "...and keeps the code, so you can aim")
+	check(c.code == [1, 0], "...and keeps the code")
+	_act(c, &"spell_radial")
+	_flick(c, Vector2(0.0, -200.0))
+	check(c.code == [0], "pressing Tab again starts a fresh code, code %s" % [c.code])
+	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
+	_flick(c, Vector2(200.0, 0.0))
+	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
+	_flick(c, Vector2(0.0, -200.0))
+	check(c.code == [0, 1, 0] and _id(c.preview()) == &"blast_jump" and not c.menu_open,
+		"Air, Fire, Air makes Blast Jump and the third pick closes the wheel")
+	_act(c, &"spell_radial", false)
+	check(c.code == [0, 1, 0], "...and the code is kept, so you can aim")
 	check(_act(c, &"spell_cast") and rec["created"] == [&"blast_jump"], "left click casts it")
 	_act(c, &"spell_radial")
 	_flick(c, Vector2(-200.0, 0.0)) # left: Dark
@@ -1063,74 +1084,188 @@ func test_spell_radial() -> void:
 	check(c.code == [0, 0, 1] and not c.menu_open, "the third pick closes the wheel, code %s" % [c.code])
 
 
-func test_spell_arrow_keys() -> void:
-	var c := _crafter(SpellCrafter.Scheme.ARROWS)
-	check(not _act(c, &"rune_1"), "number keys do nothing in the arrow-key prototype")
-	check(not _act(c, &"spell_menu"), "right click does not open a menu in the arrow-key prototype")
+func test_spell_keys_always_live() -> void:
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
 	check(not _act(c, &"spell_cast"), "left click with no code is left for the game")
-	_act(c, &"rune_down") # Water
-	check(_id(c.preview()) == &"tidal_wave", "down alone makes Tidal Wave")
-	_act(c, &"rune_left") # and Dark
-	check(_id(c.preview()) == &"undertow", "down, left makes Undertow")
+	_act(c, &"rune_3") # Water
+	check(c.code == [2], "element keys type with no menu open")
+	_act(c, &"spell_menu")
+	check(c.menu_open and c.code == [2], "the menu key shows the recipe list and keeps the code")
+	_keys(c, [&"rune_4", &"rune_4"]) # and Dark, Dark
+	check(_id(c.preview()) == &"undertow", "Water, Dark, Dark makes Undertow")
 	check(_act(c, &"spell_cast") and c.code.is_empty(), "left click casts and clears the code")
-	_act(c, &"rune_up")
+	_act(c, &"spell_menu")
+	check(not c.menu_open, "the menu key hides the recipe list again")
+	_act(c, &"rune_1")
 	await _seconds(4.0)
 	check(c.code == [0], "the code waits for the click, so you can aim first")
 
 
 func test_spell_aimed_needs_target() -> void:
-	var c := _crafter(SpellCrafter.Scheme.ARROWS)
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
 	var rec := {"blocked": 0, "created": 0, "ok": false}
 	c.can_cast = func(_spell: Dictionary) -> bool: return rec["ok"]
 	c.cast_blocked.connect(func(_spell: Dictionary) -> void: rec["blocked"] += 1)
 	c.spell_created.connect(func(_spell: Dictionary) -> void: rec["created"] += 1)
-	_keys(c, [&"rune_up", &"rune_left"]) # Air, Dark
-	check(_id(c.preview()) == Player.TETHER, "up, left makes Void Tether")
+	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark, Dark
+	check(_id(c.preview()) == Player.TETHER, "Air, Dark, Dark makes Void Tether")
 	_act(c, &"spell_cast")
 	check(rec["blocked"] == 1 and rec["created"] == 0, "with nothing to aim at, the click is refused")
-	check(c.code == [0, 3], "...and the code is kept, to aim and click again")
+	check(c.code == [0, 3, 3], "...and the code is kept, to aim and click again")
 	rec["ok"] = true
 	_act(c, &"spell_cast")
 	check(rec["created"] == 1 and c.code.is_empty(), "with a target it casts")
 
 
 func test_spell_crafter_resets() -> void:
-	var c := _crafter(SpellCrafter.Scheme.NUMBER_MENU)
+	var c := _crafter(SpellCrafter.Scheme.MENU)
 	_act(c, &"spell_menu")
 	_act(c, &"rune_1")
 	c.enabled = false
 	check(not c.menu_open and c.code.is_empty(), "pausing closes the menu and drops the code")
 	check(not _act(c, &"spell_menu"), "input is ignored while paused")
 	c.enabled = true
-	c.scheme = SpellCrafter.Scheme.ARROWS
-	_act(c, &"rune_up")
+	c.scheme = SpellCrafter.Scheme.KEYS
+	_act(c, &"rune_1")
 	c.scheme = SpellCrafter.Scheme.RADIAL
-	check(c.code.is_empty() and not c.menu_open, "switching prototype starts clean")
-	c.scheme = SpellCrafter.Scheme.ARROWS
-	_act(c, &"rune_up")
+	check(c.code.is_empty() and not c.menu_open, "switching input starts clean")
+	c.scheme = SpellCrafter.Scheme.KEYS
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast", &"rune_1"])
+	check(_id(c.hands[0]) == &"fireball", "Fireball should be in hand")
+	c.loadout = SpellCrafter.Loadout.HOTBAR
+	check(c.code.is_empty() and c.hands[0].is_empty() and c.bar[0].is_empty(), "switching slots starts clean, with every slot empty")
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast", &"rune_1", &"rune_3", &"rune_3", &"spell_cast", &"rune_1"])
+	check(_id(c.bar[0]) == &"fireball" and c.passives_on() == [&"slipstream"], "Fireball and Slipstream should be on the bar")
+	var rec := {"passives": [&"x"]}
+	c.passives_changed.connect(func(ids: Array[StringName]) -> void: rec["passives"] = ids)
 	c.kit = [FIRE, WATER, AIR, DARK]
 	check(c.code.is_empty(), "changing the kit drops the code, since the keys moved")
+	check(c.bar[0].is_empty() and c.bar[1].is_empty() and rec["passives"].is_empty(),
+		"...and empties every slot, passives included")
 
 
-func test_spell_bindings_follow_prototype() -> void:
-	var before := GameSettings.spell_input
+## Right click is both blink and the right hand's cast by default; only with
+## two hands does it stop blinking.
+func test_spell_bindings() -> void:
+	var before := GameSettings.spell_loadout
 	# Set the field directly: set_value would save over the player's settings.
-	GameSettings.spell_input = SpellCrafter.Scheme.NUMBER_MENU
-	GameSettings.apply_spell_bindings()
-	check(not _bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "number code: right click must not blink")
-	check(_bound_key(&"move_forward", KEY_UP), "number code: the up arrow still moves you")
-	GameSettings.spell_input = SpellCrafter.Scheme.ARROWS
-	GameSettings.apply_spell_bindings()
-	check(_bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "arrow keys: right click blinks again")
-	check(not _bound_key(&"move_forward", KEY_UP), "arrow keys: the up arrow must not move you")
-	check(_bound_key(&"move_forward", KEY_W), "arrow keys: W still moves you")
-	GameSettings.spell_input = before
-	GameSettings.apply_spell_bindings()
+	GameSettings.spell_loadout = SpellCrafter.Loadout.ONE_HAND
+	GameSettings.apply_bindings()
+	check(_bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "one hand: right click blinks")
+	GameSettings.spell_loadout = SpellCrafter.Loadout.TWO_HANDS
+	GameSettings.apply_bindings()
+	check(not _bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "two hands: right click must not blink")
+	check(_bound_mouse(&"spell_cast_2", MOUSE_BUTTON_RIGHT), "two hands: right click casts the right hand")
+	check(_bound_key(&"blink", KEY_E), "two hands: E still blinks")
+	GameSettings.spell_loadout = SpellCrafter.Loadout.HOTBAR
+	GameSettings.apply_bindings()
+	check(_bound_mouse(&"blink", MOUSE_BUTTON_RIGHT), "hotbar: right click blinks again")
+	check(_bound_key(&"hotbar_1", KEY_Z) and _bound_key(&"hotbar_2", KEY_X) and _bound_key(&"hotbar_3", KEY_F)
+		and _bound_key(&"hotbar_4", KEY_G), "hotbar slots default to Z X F G")
+	check(_bound_key(&"spell_menu", KEY_Q), "the spell menu defaults to Q")
+	check(_bound_key(&"move_forward", KEY_UP), "the arrow keys move you")
+	GameSettings.spell_loadout = before
+	GameSettings.apply_bindings()
+
+
+## Rebinding replaces an action's keyboard and mouse keys, keeps its gamepad
+## buttons, flags keys two actions share, and resets.
+func test_spell_rebinding() -> void:
+	var saved := GameSettings.bindings.duplicate(true)
+	var v := InputEventKey.new()
+	v.physical_keycode = KEY_V
+	GameSettings.set_binding(&"rune_1", v, false)
+	check(_bound_key(&"rune_1", KEY_V) and not _bound_key(&"rune_1", KEY_1), "element 1 should now be V only")
+	check(_bound_joy(&"rune_1", JOY_BUTTON_DPAD_UP), "the D-pad binding is kept")
+	check(GameSettings.key_label(&"rune_1") == "V", "the label follows, got %s" % GameSettings.key_label(&"rune_1"))
+	check(GameSettings.conflicts(&"rune_1").is_empty(), "V is used by nothing else")
+	var d := InputEventKey.new()
+	d.physical_keycode = KEY_D
+	GameSettings.set_binding(&"hotbar_2", d, false)
+	check(Array(GameSettings.conflicts(&"hotbar_2")).has("Move right"), "D on a hotbar slot clashes with move right")
+	check(GameSettings.conflicts(&"blink").is_empty(), "blink and the right hand share right click on purpose")
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_V
+	ev.pressed = true
+	c.handle_input(ev)
+	check(c.code == [0], "a real V press types element 1, code %s" % [c.code])
+	GameSettings.reset_bindings(&"", false)
+	check(_bound_key(&"rune_1", KEY_1) and _bound_key(&"hotbar_2", KEY_X), "reset brings the defaults back")
+	GameSettings.bindings = saved
+	GameSettings.apply_bindings()
+
+
+func test_spell_two_hands() -> void:
+	var c := _crafter(SpellCrafter.Scheme.KEYS, SpellCrafter.Loadout.TWO_HANDS)
+	var rec := {"created": []}
+	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
+	_act(c, &"spell_cast_2")
+	check(_id(c.hands[0]) == &"fireball", "the first spell goes into the left hand, whichever click crafts it")
+	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark
+	_act(c, &"spell_cast")
+	check(_id(c.hands[1]) == Player.TETHER, "the second goes into the right hand")
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: a passive
+	_act(c, &"spell_cast")
+	check(_id(c.passive) == &"slipstream" and c.next_hand == 0, "a passive takes the passive slot and skips no hand")
+	_keys(c, [&"rune_3", &"rune_4", &"rune_4"]) # Water, Dark
+	_act(c, &"spell_cast")
+	check(_id(c.hands[0]) == &"undertow" and _id(c.hands[1]) == Player.TETHER, "the third replaces the left hand")
+	rec["created"] = []
+	_act(c, &"spell_cast")
+	_act(c, &"spell_cast_2")
+	check(rec["created"] == [&"undertow", Player.TETHER], "left and right click cast their hands, got %s" % [rec["created"]])
+	var one := _crafter(SpellCrafter.Scheme.KEYS)
+	_act(one, &"rune_2")
+	check(not _act(one, &"spell_cast_2") and one.code == [1], "right click is not a cast outside two hands")
+
+
+func test_spell_hotbar() -> void:
+	var c := _crafter(SpellCrafter.Scheme.KEYS, SpellCrafter.Loadout.HOTBAR)
+	var rec := {"created": [], "passives": []}
+	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	c.passives_changed.connect(func(ids: Array[StringName]) -> void: rec["passives"] = ids)
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
+	_act(c, &"spell_cast")
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: Slipstream
+	_act(c, &"spell_cast")
+	check(_id(c.bar[0]) == &"fireball" and _id(c.bar[1]) == &"slipstream", "new spells fill the empty slots in order")
+	check(c.selected == 0, "a passive does not take the selection")
+	_keys(c, [&"rune_4", &"rune_2", &"rune_2"]) # Dark, Fire: Kindled Souls
+	_act(c, &"spell_cast")
+	check(rec["passives"] == [&"slipstream", &"kindled_souls"], "every passive on the bar is on, got %s" % [rec["passives"]])
+	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark
+	_act(c, &"spell_cast")
+	check(_id(c.bar[3]) == Player.TETHER and c.selected == 3, "an active spell fills the last slot and is selected")
+	_act(c, &"hotbar_2")
+	check(c.selected == 1, "a slot key selects that slot")
+	rec["created"] = []
+	check(not _act(c, &"spell_cast") and rec["created"].is_empty(), "a click on a passive slot casts nothing")
+	_act(c, &"hotbar_1")
+	_act(c, &"spell_cast")
+	check(rec["created"] == [&"fireball"], "a click casts the selected slot")
+	_act(c, &"hotbar_prev")
+	check(c.selected == 3, "the wheel wraps from the first slot to the last")
+	_act(c, &"hotbar_next")
+	_act(c, &"hotbar_next")
+	check(c.selected == 1, "and steps forward, at %d" % c.selected)
+	_keys(c, [&"rune_3", &"rune_3", &"rune_3"]) # Water: Tidal Wave
+	_act(c, &"spell_cast")
+	check(_id(c.bar[1]) == &"tidal_wave", "with the bar full, a new spell replaces the selected slot")
+	check(rec["passives"] == [&"kindled_souls"], "...and the passive it replaced goes off, got %s" % [rec["passives"]])
 
 
 func _bound_mouse(action: StringName, button: MouseButton) -> bool:
 	for e in InputMap.action_get_events(action):
 		if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == button:
+			return true
+	return false
+
+
+func _bound_joy(action: StringName, button: JoyButton) -> bool:
+	for e in InputMap.action_get_events(action):
+		if e is InputEventJoypadButton and (e as InputEventJoypadButton).button_index == button:
 			return true
 	return false
 
@@ -1327,38 +1462,36 @@ func test_eclipse_step_never_inside_walls() -> void:
 
 
 func test_spell_stays_in_hand() -> void:
-	var c := _crafter(SpellCrafter.Scheme.ARROWS)
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
 	var rec := {"created": [], "cooling": 0}
 	c.cooldown_for = func(id: StringName) -> float: return 0.5 if id == &"fireball" else 0.0
 	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
 	c.cast_cooling.connect(func(_spell: Dictionary) -> void: rec["cooling"] += 1)
-	_act(c, &"rune_right") # Fire
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
 	_act(c, &"spell_cast")
-	check(rec["created"] == [&"fireball"] and _id(c.in_hand) == &"fireball", "casting puts the spell in hand")
+	check(rec["created"] == [&"fireball"] and _id(c.hands[0]) == &"fireball", "casting puts the spell in hand")
 	_act(c, &"spell_cast")
 	check((rec["created"] as Array).size() == 1 and rec["cooling"] == 1, "clicking again during the cooldown is refused")
-	check(c.cooldown_fraction(c.in_hand) > 0.5, "the cooldown should be running, at %.2f" % c.cooldown_fraction(c.in_hand))
+	check(c.cooldown_fraction(c.hands[0]) > 0.5, "the cooldown should be running, at %.2f" % c.cooldown_fraction(c.hands[0]))
 	await _seconds(0.55)
 	_act(c, &"spell_cast")
 	check(rec["created"] == [&"fireball", &"fireball"], "with no code, left click casts the spell in hand again")
-	_keys(c, [&"rune_up", &"rune_down"]) # Air, Water: a passive
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: a passive
 	_act(c, &"spell_cast")
-	check(_id(c.passive) == &"slipstream" and _id(c.in_hand) == &"fireball", "a passive must not replace the spell in hand")
-	_keys(c, [&"rune_up", &"rune_left"]) # Air, Dark
+	check(_id(c.passive) == &"slipstream" and _id(c.hands[0]) == &"fireball", "a passive must not replace the spell in hand")
+	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark
 	_act(c, &"spell_cast")
-	check(_id(c.in_hand) == Player.TETHER, "casting a new code swaps the spell in hand")
+	check(_id(c.hands[0]) == Player.TETHER, "casting a new code swaps the spell in hand")
 	c.kit = [FIRE, WATER, AIR, DARK]
-	check(_id(c.in_hand) == Player.TETHER, "a new kit that can still make it keeps the spell in hand")
-	c.kit = [FIRE, WATER, AIR, SpellBook.Element.LIGHT]
-	check(c.in_hand.is_empty(), "a kit that can't make it drops the spell in hand")
-	var menu := _crafter(SpellCrafter.Scheme.NUMBER_MENU)
+	check(c.hands[0].is_empty() and c.passive.is_empty(), "a new kit empties the hand and the passive slot")
+	var menu := _crafter(SpellCrafter.Scheme.MENU)
 	var cast := {"n": 0}
 	menu.spell_created.connect(func(_spell: Dictionary) -> void: cast["n"] += 1)
 	_act(menu, &"spell_menu")
-	_act(menu, &"rune_2")
+	_keys(menu, [&"rune_2", &"rune_2", &"rune_2"])
 	_act(menu, &"spell_cast")
 	check(not menu.menu_open and _act(menu, &"spell_cast") and cast["n"] == 2,
-		"number code: with the menu closed, left click casts the spell in hand")
+		"menu first: with the menu closed, left click casts the spell in hand")
 
 
 func test_quake_on_ground() -> void:
@@ -2041,7 +2174,7 @@ func test_radiant_aura_burns_and_grows() -> void:
 	swarm.add_at(Vector3(0, 0, -2)) # 0: inside the still aura
 	swarm.add_at(Vector3(0, 0, 5)) # 1: outside it
 	var passives := _passives(swarm, _combat(swarm))
-	player.passive = &"radiant_aura"
+	player.passives = [&"radiant_aura"]
 	near(passives.aura_radius(), sp.aura_radius_still, 0.01, "aura radius standing still")
 	await _seconds(1.0)
 	check(swarm.health_of(0) < 1000.0 - sp.aura_dps * 0.8, "the near enemy should burn, health %.0f" % swarm.health_of(0))
@@ -2068,7 +2201,7 @@ func test_kindled_souls_chain() -> void:
 	await _seconds(0.5)
 	check(swarm.kills == 1, "without Kindled Souls a kill should stay one kill, %d died" % swarm.kills)
 	# Passive on: the kill explodes and takes the crowd with it.
-	player.passive = &"kindled_souls"
+	player.passives = [&"kindled_souls"]
 	_grid(swarm, Vector3(10, 0, -10))
 	swarm.damage_sphere(Vector3(10, 0.6, -10), 0.3, 1000.0)
 	await _seconds(1.5)
@@ -2085,7 +2218,7 @@ func test_slipstream_keeps_slide_speed() -> void:
 	swarm.settings.health = 1000.0
 	swarm.add_at(Vector3(0.6, 0.0, 6.0)) # just off the slide's line
 	_passives(swarm, _combat(swarm))
-	player.passive = &"slipstream"
+	player.passives = [&"slipstream"]
 	input.move = Vector2(0, 1)
 	await _seconds(0.6)
 	input.crouch = true
@@ -2117,7 +2250,7 @@ func test_mirage_extra_blink_and_decoy() -> void:
 	_floor()
 	var swarm := _swarm()
 	_passives(swarm, _combat(swarm))
-	player.passive = &"mirage"
+	player.passives = [&"mirage"]
 	_place(Vector3.ZERO)
 	await _settle()
 	check(player.max_blink_charges() == s.blink_charges + 1, "Mirage should add a blink charge")

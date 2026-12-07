@@ -13,17 +13,17 @@ A first-person movement playground for the wizard roguelite: a surf map in the s
 
 | Input | Action |
 | --- | --- |
-| WASD or arrows, mouse | Move, look (arrows do not move you in the arrow-key spell prototype) |
+| WASD or arrows, mouse | Move, look |
 | Space | Jump. Press again in the air to double jump |
 | Shift | Sprint (hold, toggle or always on: Esc menu) |
 | Ctrl or C | Crouch. Slide when you are moving fast |
-| E, right mouse or mouse button 4 | Blink (2 charges). Right mouse opens the spell mix menu instead in the number code spell prototype |
-| Left click, right click, Tab, 1 to 4, arrows | Spell crafting, depending on the prototype: see [SPELLS.md](SPELLS.md) |
-| F2 | Switch spell crafting prototype |
+| E, right mouse or mouse button 4 | Blink (2 charges). Right mouse casts your right hand instead in the two hands spell layout |
+| Left click, right click, Q, Tab, 1 to 4, Z X F G, mouse wheel | Spell crafting, depending on the input and slot layout: see [SPELLS.md](SPELLS.md) |
+| F2, F5 | Switch how spells are typed, and how they are kept |
 | Jump at a rune-marked blue wall, hold W | Wall run. Jump again to wall jump |
 | Jump at a ledge, hold W | Mantle. Low ledges are vaulted just by running into them |
 | R | Restart the run |
-| Esc | Pause menu: player settings, spell kit, and the switch to the combat run ([SWARM.md](SWARM.md)) |
+| Esc | Pause menu: player settings, spell kit, Controls (rebind any keyboard or mouse key), and the switch to the combat run ([SWARM.md](SWARM.md)) |
 | F1 | Live tuning panel: Movement, Spells and (in the combat run) Enemies and Run tabs |
 | H | Show or hide the help panel |
 | F3 | Debug readout |
@@ -87,8 +87,8 @@ The HUD shows splits against your best run, which is saved to `user://records.cf
 From the repository root (after the one-time `--import` above, on a fresh clone):
 
 ```sh
-# 80 tests: 33 movement tests in tiny generated arenas, driven by scripted
-# input, then 34 spell tests (see SPELLS.md), 11 swarm tests and 2 for the
+# 83 tests: 33 movement tests in tiny generated arenas, driven by scripted
+# input, then 37 spell tests (see SPELLS.md), 11 swarm tests and 2 for the
 # combat run (see SWARM.md)
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn
 godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn -- --only=wall

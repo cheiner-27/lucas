@@ -2,10 +2,11 @@ class_name SpellBook
 ## The six elements and every crafted spell. docs/SPELLS.md is the readable
 ## version of this table; keep the two in step.
 ##
-## A code is one to three presses, each naming one element, confirmed with a
-## left click. Which elements are in it decides the spell; order and repeats
-## do not. One element makes its pure spell, two different elements make their
-## pair spell, and three different elements make nothing yet.
+## A code is three presses, each naming one element, confirmed with a click.
+## Which elements are in it decides the spell; order does not. The same
+## element three times makes its pure spell, two different elements (either
+## one twice) make their pair spell, and three different elements make
+## nothing yet.
 ##
 ## "aimed" spells need something in range under the crosshair: a surface to
 ## latch onto, land on or spread across.
@@ -78,10 +79,10 @@ const SPELLS: Array[Dictionary] = [
 
 
 ## The spell a code makes, or {} if it makes none. `elements` holds one
-## element per press (one to three), so it is the code already translated
-## through a kit.
+## element per press, so it is the code already translated through a kit.
+## A code shorter than three presses makes nothing.
 static func spell_for(elements: Array) -> Dictionary:
-	if elements.is_empty() or elements.size() > CODE_LENGTH:
+	if elements.size() != CODE_LENGTH:
 		return {}
 	var key := distinct(elements)
 	for spell: Dictionary in SPELLS:
@@ -134,6 +135,16 @@ static func slots_of(spell: Dictionary, kit: Array) -> Array:
 		slots.append(slot)
 	slots.sort()
 	return slots
+
+
+## The three kit slots to press for a spell, as the recipe lists show it:
+## [a, a, a] for a pure spell, [a, a, b] for a pair (b, b, a works too).
+## [] if the kit lacks one of its elements.
+static func recipe_slots(spell: Dictionary, kit: Array) -> Array:
+	var out := slots_of(spell, kit)
+	while not out.is_empty() and out.size() < CODE_LENGTH:
+		out.push_front(out[0])
+	return out
 
 
 ## Sorted, without repeats.

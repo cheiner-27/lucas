@@ -1,7 +1,8 @@
 class_name PauseMenu
 extends Control
 ## Esc menu: pauses the game and holds the player settings (GameSettings),
-## including which spell crafting prototype is live and your spell kit.
+## including how spells are typed, where they are kept, your spell kit, and
+## the Controls list for key bindings.
 
 signal resume_requested
 signal restart_requested
@@ -10,6 +11,8 @@ signal clear_best_requested
 var _panel: PanelContainer
 var _buttons: HBoxContainer
 var _spell_option: OptionButton
+var _loadout_option: OptionButton
+var _controls: ControlsMenu
 var _kit_buttons: Array[Button] = []
 var _kit_note: Label
 
@@ -42,6 +45,7 @@ func _ready() -> void:
 	_button(buttons, "Resume", func() -> void: resume_requested.emit())
 	_button(buttons, "Restart run", func() -> void: restart_requested.emit())
 	_button(buttons, "Clear best time", func() -> void: clear_best_requested.emit())
+	_button(buttons, "Controls", func() -> void: _show_controls(true))
 	_button(buttons, "Fullscreen", _toggle_fullscreen)
 	if not OS.has_feature("web"):
 		_button(buttons, "Quit", func() -> void: get_tree().quit())
@@ -66,15 +70,28 @@ func _ready() -> void:
 
 	box.add_child(HSeparator.new())
 	_spell_settings(box)
+
+	_controls = ControlsMenu.new()
+	_controls.visible = false
+	_controls.closed.connect(func() -> void: _show_controls(false))
+	add_child(_controls)
 	visibility_changed.connect(func() -> void:
+		_show_controls(false)
 		if visible:
 			_refresh_spells())
 
 
 func _process(_delta: float) -> void:
 	if visible:
-		_panel.reset_size()
-		_panel.position = ((size - _panel.size) * 0.5).round()
+		for p: Control in [_panel, _controls]:
+			p.reset_size()
+			p.position = ((size - p.size) * 0.5).round()
+
+
+## The Controls list takes the settings panel's place while open.
+func _show_controls(on: bool) -> void:
+	_controls.visible = on
+	_panel.visible = not on
 
 
 func _slider(grid: GridContainer, text: String, key: String, lo: float, hi: float, step: float, fmt: String) -> void:
@@ -130,6 +147,19 @@ func _spell_settings(box: VBoxContainer) -> void:
 	row.add_child(_spell_option)
 	row.add_child(UiTheme.label("F2 switches in game", 13, UiTheme.DIM))
 
+	var slots_row := HBoxContainer.new()
+	slots_row.add_theme_constant_override("separation", 12)
+	box.add_child(slots_row)
+	var slots_label := UiTheme.label("Spell slots", 16)
+	slots_label.custom_minimum_size.x = 96.0
+	slots_row.add_child(slots_label)
+	_loadout_option = OptionButton.new()
+	for i in SpellCrafter.LOADOUT_NAMES.size():
+		_loadout_option.add_item(SpellCrafter.LOADOUT_NAMES[i], i)
+	_loadout_option.item_selected.connect(func(i: int) -> void: GameSettings.set_value("spell_loadout", i))
+	slots_row.add_child(_loadout_option)
+	slots_row.add_child(UiTheme.label("F5 switches in game", 13, UiTheme.DIM))
+
 	var kit_row := HBoxContainer.new()
 	kit_row.add_theme_constant_override("separation", 6)
 	box.add_child(kit_row)
@@ -172,6 +202,7 @@ func _on_kit_toggled(on: bool, element: int) -> void:
 
 func _refresh_spells() -> void:
 	_spell_option.selected = GameSettings.spell_input
+	_loadout_option.selected = GameSettings.spell_loadout
 	var kit: Array = GameSettings.spell_kit
 	for e in _kit_buttons.size():
 		var slot := kit.find(e)
@@ -179,9 +210,9 @@ func _refresh_spells() -> void:
 		var element_name := SpellBook.ELEMENT_NAMES[e]
 		_kit_buttons[e].text = "%d  %s" % [slot + 1, element_name] if slot >= 0 else element_name
 	if kit.size() < SpellBook.KIT_SIZE:
-		_kit_note.text = "%d of 4 picked. The order you pick in sets keys 1 to 4 (up, right, down, left)." % kit.size()
+		_kit_note.text = "%d of 4 picked. The order you pick in sets element keys 1 to 4 (radial: up, right, down, left)." % kit.size()
 	else:
-		_kit_note.text = "The order you pick in sets keys 1 to 4 (up, right, down, left). Unpick one to change."
+		_kit_note.text = "The order you pick in sets element keys 1 to 4 (radial: up, right, down, left). Unpick one to change."
 
 
 ## Add a button to the row at the top (main.gd adds the level switch).

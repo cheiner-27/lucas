@@ -22,7 +22,8 @@ CONTROLS
   Ctrl or C ...... crouch; slide when moving fast
   E .............. blink (2 charges)
   Spells ......... the keys are shown at the bottom left;
-                   F2 switches between the three crafting styles
+                   F2 and F5 switch between the crafting styles;
+                   Esc > Controls rebinds any key
   Esc ............ menu: settings, spell kit, and the switch between
                    the time trial and the swarm sandbox
   R .............. restart the run

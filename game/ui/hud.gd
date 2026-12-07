@@ -5,23 +5,24 @@ extends Control
 ## the next ring, plus help (H) and debug (F3) overlays.
 
 const MAX_SPEED_BAR := 30.0
+## With the spell hotbar, the speed readout moves up this far so the hotbar
+## fits under it (SpellHud._draw_hotbar).
+const HOTBAR_LIFT := 96.0
+## The help panel's rows. The left column is literal text, or an action
+## whose bound keys are shown, so it follows rebinding. Moving, looking and
+## the spell keys are left out: the spell keys show at the bottom left.
 const HELP_ROWS := [
-	["WASD", "move"],
-	["Mouse", "look"],
-	["Space", "jump, again in the air to double jump"],
-	["Shift", "sprint"],
-	["Ctrl / C", "crouch, slide while running"],
-	["E / Right mouse", "blink (2 charges; right mouse mixes in number code)"],
-	["Wall run", "jump at a blue wall, hold W"],
-	["Mantle", "jump at a ledge, hold W"],
-	["Spells", "keys at bottom left; left click casts"],
-	["F2", "switch spell input (3 prototypes)"],
-	["R", "restart run"],
-	["Esc", "pause, settings and spell kit"],
+	[&"jump", "jump, again in the air to double jump"],
+	[&"sprint", "sprint"],
+	[&"crouch", "crouch, slide while running"],
+	[&"blink", "blink (2 charges)"],
+	[&"cycle_spell_input", "switch spell input (3 kinds)"],
+	[&"cycle_spell_loadout", "switch spell slots (3 kinds)"],
+	[&"restart", "restart run"],
+	["Esc", "pause, settings, spell kit and controls"],
 	["F1", "tune movement live"],
 	["F3  /  F4", "debug  /  slow motion"],
-	["Gamepad", "A jump, B slide, RB blink, L3 sprint"],
-	["H", "hide this help"],
+	[&"toggle_help", "hide this help"],
 ]
 
 var player: Player
@@ -43,6 +44,7 @@ var _sub_message: Label
 var _distance: Label
 var _debug: Label
 var _help: PanelContainer
+var _help_grid: GridContainer
 var _slowmo: Label
 
 var _message_time := 0.0
@@ -71,6 +73,7 @@ func _ready() -> void:
 	_slowmo = _add(UiTheme.label("", 18, UiTheme.CYAN, 6))
 	_help = _build_help()
 	add_child(_help)
+	GameSettings.changed.connect(_fill_help)
 
 	trial.started.connect(func() -> void: _show_message("GO", "", 0.9))
 	trial.ring_passed.connect(_on_ring_passed)
@@ -139,9 +142,10 @@ func _layout() -> void:
 	_center(_split, cx, 94.0)
 	_best.reset_size()
 	_best.position = Vector2(size.x - _best.size.x - 28.0, 22.0)
-	_center(_speed, cx - 10.0, size.y - 124.0)
-	_unit.position = Vector2(_speed.position.x + _speed.size.x + 6.0, size.y - 100.0)
-	_center(_state, cx, size.y - 56.0)
+	var bottom := size.y - _lift()
+	_center(_speed, cx - 10.0, bottom - 124.0)
+	_unit.position = Vector2(_speed.position.x + _speed.size.x + 6.0, bottom - 100.0)
+	_center(_state, cx, bottom - 56.0)
 	_center(_message, cx, size.y * 0.27)
 	_center(_sub_message, cx, size.y * 0.27 + 58.0)
 	_debug.position = Vector2(24.0, 20.0)
@@ -188,7 +192,7 @@ func _draw_crosshair(c: Vector2) -> void:
 func _draw_speed_bar(cx: float) -> void:
 	var w := 280.0
 	var x0 := cx - w * 0.5
-	var y := size.y - 70.0
+	var y := size.y - _lift() - 70.0
 	draw_rect(Rect2(x0 - 1.0, y - 1.0, w + 2.0, 7.0), Color(0.0, 0.0, 0.0, 0.35))
 	var t := clampf(_speed_display / MAX_SPEED_BAR, 0.0, 1.0)
 	var sprint_t := player.settings.sprint_speed / MAX_SPEED_BAR
@@ -199,6 +203,10 @@ func _draw_speed_bar(cx: float) -> void:
 	for s: float in [player.settings.run_speed, player.settings.sprint_speed]:
 		var tx := roundf(x0 + w * s / MAX_SPEED_BAR)
 		draw_line(Vector2(tx, y - 4.0), Vector2(tx, y + 9.0), Color(1.0, 1.0, 1.0, 0.55), 1.0)
+
+
+func _lift() -> float:
+	return HOTBAR_LIFT if GameSettings.spell_loadout == SpellCrafter.Loadout.HOTBAR else 0.0
 
 
 func _draw_waypoint(c: Vector2) -> void:
@@ -319,12 +327,22 @@ func _build_help() -> PanelContainer:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 3)
-	for row: Array in HELP_ROWS:
-		var keys: String = GameSettings.crouch_keys() if row[0] == "Ctrl / C" else row[0]
-		grid.add_child(UiTheme.label(keys, 15, UiTheme.ACCENT))
-		grid.add_child(UiTheme.label(row[1], 15, UiTheme.TEXT))
 	panel.add_child(grid)
+	_help_grid = grid
+	_fill_help()
 	return panel
+
+
+func _fill_help() -> void:
+	for child in _help_grid.get_children():
+		child.queue_free()
+	for row: Array in HELP_ROWS:
+		_help_grid.add_child(UiTheme.label(_help_keys(row[0]), 15, UiTheme.ACCENT))
+		_help_grid.add_child(UiTheme.label(row[1], 15, UiTheme.TEXT))
+
+
+static func _help_keys(keys: Variant) -> String:
+	return keys if keys is String else GameSettings.key_label(keys)
 
 
 func _add(l: Label) -> Label:

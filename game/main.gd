@@ -133,6 +133,10 @@ func _game_input(event: InputEvent) -> void:
 		GameSettings.cycle_spell_input()
 		spell_hud.show_toast("SPELL INPUT: %s" % SpellCrafter.SCHEME_NAMES[GameSettings.spell_input].to_upper(),
 			spell_hud.scheme_hint(), UiTheme.ACCENT, 2.4)
+	elif event.is_action_pressed(&"cycle_spell_loadout"):
+		GameSettings.cycle_spell_loadout()
+		spell_hud.show_toast("SPELL SLOTS: %s" % SpellCrafter.LOADOUT_NAMES[GameSettings.spell_loadout].to_upper(),
+			spell_hud.loadout_hint(), UiTheme.ACCENT, 2.4)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F4:
 		_time_scale_index = (_time_scale_index + 1) % TIME_SCALES.size()
 		Engine.time_scale = TIME_SCALES[_time_scale_index]
@@ -182,6 +186,7 @@ func _capture() -> void:
 func _apply_settings() -> void:
 	player.sprint_mode = GameSettings.sprint_mode as Player.SprintMode
 	crafter.scheme = GameSettings.spell_input
+	crafter.loadout = GameSettings.spell_loadout
 	crafter.kit = GameSettings.spell_kit
 
 
@@ -220,12 +225,12 @@ func _build_spells() -> void:
 	spell_fx.staff = rig.camera.get_node("Viewmodel") as Viewmodel
 	add_child(spell_fx)
 	# The player carries out spells with movement logic on its next tick, and
-	# keeps the passive slot's id for the passives that change how you move.
+	# keeps the ids of the passives that are on for the ones that change how
+	# you move.
 	crafter.spell_created.connect(func(spell: Dictionary) -> void:
-		if SpellBook.is_passive(spell):
-			player.passive = spell["id"]
-		else:
+		if not SpellBook.is_passive(spell):
 			player.request_spell(spell["id"]))
+	crafter.passives_changed.connect(func(ids: Array[StringName]) -> void: player.passives = ids.duplicate())
 	combat = SpellCombat.new()
 	combat.process_mode = Node.PROCESS_MODE_PAUSABLE
 	combat.player = player

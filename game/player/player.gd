@@ -124,9 +124,9 @@ var sprinting := false
 var wall_normal := Vector3.ZERO
 ## The point Void Tether is reeling you toward.
 var grapple_anchor := Vector3.ZERO
-## The passive spell switched on (a SpellBook id, or empty). main.gd keeps it
-## in step with the crafter's passive slot.
-var passive: StringName = &""
+## The passive spells switched on (SpellBook ids). main.gd keeps them in step
+## with the crafter: the passive slot, or every passive on the hotbar.
+var passives: Array[StringName] = []
 ## True while burrowed: enemies can't touch you.
 var untouchable := false
 ## Seconds of Steam Jet thrust left.
@@ -221,9 +221,13 @@ func _ready() -> void:
 	blink_charges = float(max_blink_charges())
 
 
+func has_passive(id: StringName) -> bool:
+	return passives.has(id)
+
+
 ## Blink charges you can hold: one more with Mirage on.
 func max_blink_charges() -> int:
-	return settings.blink_charges + (1 if passive == MIRAGE else 0)
+	return settings.blink_charges + (1 if has_passive(MIRAGE) else 0)
 
 
 # --- Input --------------------------------------------------------------------
@@ -849,7 +853,7 @@ func _start_slide() -> void:
 	var speed := _slide_entry_speed()
 	# The boost comes once per cooldown, but always on a landing slide (so
 	# slide-hop chains keep it) and always with Slipstream.
-	if _land_left > 0.0 or _slide_boost_cooldown <= 0.0 or passive == SLIPSTREAM:
+	if _land_left > 0.0 or _slide_boost_cooldown <= 0.0 or has_passive(SLIPSTREAM):
 		speed = minf(speed + settings.slide_boost, maxf(speed, settings.slide_boost_max_speed))
 		_slide_boost_cooldown = settings.slide_boost_cooldown
 	_land_left = 0.0
@@ -886,7 +890,7 @@ func _tick_slide(delta: float) -> void:
 	h += Vector3(downhill.x, 0.0, downhill.z) * settings.gravity * settings.slide_slope_gravity * delta
 	# No friction while the slide is new (slide_glide_time), nor ever on flat
 	# ground with Slipstream.
-	var gliding := state_time < settings.slide_glide_time or (passive == SLIPSTREAM and n.y > 0.98)
+	var gliding := state_time < settings.slide_glide_time or (has_passive(SLIPSTREAM) and n.y > 0.98)
 	if not gliding:
 		h = h.move_toward(Vector3.ZERO, settings.slide_friction * delta)
 	var wish := _wish_dir()
