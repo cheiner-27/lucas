@@ -56,7 +56,7 @@ func _ready() -> void:
 	crafter.cast_blocked.connect(func(_spell: Dictionary) -> void: _blocked_time = 0.7)
 	crafter.cast_cooling.connect(func(_spell: Dictionary) -> void: _blocked_time = 0.35)
 	crafter.code_incomplete.connect(func() -> void: _blocked_time = 0.35)
-	crafter.spell_created.connect(_on_spell_created)
+	crafter.spell_crafted.connect(_on_spell_crafted)
 
 
 func show_toast(text: String, sub: String, color: Color, seconds := 1.6) -> void:
@@ -71,11 +71,11 @@ func scheme_hint() -> String:
 	var cast := _key(&"spell_cast")
 	match crafter.scheme:
 		SpellCrafter.Scheme.MENU:
-			return "%s: mix menu     %s: add element     %s: cast" % [_key(&"spell_menu"), _rune_keys(), cast]
+			return "%s: mix menu     %s: add element     %s: craft, then cast" % [_key(&"spell_menu"), _rune_keys(), cast]
 		SpellCrafter.Scheme.RADIAL:
-			return "Hold %s: flick to pick     let go     %s: cast" % [_key(&"spell_radial"), cast]
+			return "Hold %s: flick to pick     let go     %s: craft, then cast" % [_key(&"spell_radial"), cast]
 		_:
-			return "%s: add element     %s: recipes     %s: cast" % [_rune_keys(), _key(&"spell_menu"), cast]
+			return "%s: add element     %s: recipes     %s: craft, then cast" % [_rune_keys(), _key(&"spell_menu"), cast]
 
 
 func loadout_hint() -> String:
@@ -119,8 +119,8 @@ func _draw() -> void:
 	_draw_toast(c)
 
 
-func _on_spell_created(spell: Dictionary) -> void:
-	var sub := "passive switched on" if SpellBook.is_passive(spell) else SpellBook.tag(spell)
+func _on_spell_crafted(spell: Dictionary) -> void:
+	var sub := "passive switched on" if SpellBook.is_passive(spell) else "crafted: %s" % SpellBook.tag(spell)
 	show_toast(str(spell["name"]).to_upper(), sub, SpellBook.color_of(spell))
 
 
@@ -213,10 +213,10 @@ func _draw_hotbar_slot(r: Rect2, i: int, is_selected: bool) -> void:
 		_text(Vector2(r.end.x - 26.0, r.position.y + 15.0), "ON", 11, UiTheme.CYAN, 2)
 
 
-## What a click would cast right now, by the crosshair: the code being typed
-## if there is one, otherwise the spell ready for left click. A sweep around
-## the ring shows the cooldown. With two hands the right hand's spell is
-## named underneath.
+## By the crosshair: the spell the code being typed would craft and where it
+## would go, otherwise the spell ready for left click, with a sweep around
+## the ring for its cooldown. With two hands the right hand's spell is named
+## underneath.
 func _draw_ready(c: Vector2) -> void:
 	var typing := not crafter.code.is_empty()
 	if not typing and crafter.loadout == SpellCrafter.Loadout.TWO_HANDS:
@@ -229,11 +229,12 @@ func _draw_ready(c: Vector2) -> void:
 	var col := SpellBook.color_of(spell)
 	var how := _cast_how(spell, typing)
 	var how_col := UiTheme.TEXT
-	var cooling := crafter.cooldown_fraction(spell)
+	# Crafting ignores cooldowns and targets, so only show them for a cast.
+	var cooling := 0.0 if typing else crafter.cooldown_fraction(spell)
 	if cooling > 0.0:
 		how = "READY IN %.1f s" % crafter.cooldown_left(spell)
 		how_col = UiTheme.DIM
-	elif SpellBook.is_aimed(spell) and crafter.can_cast.is_valid() and not crafter.can_cast.call(spell):
+	elif not typing and _no_target(spell):
 		how = "NO TARGET IN RANGE"
 		how_col = RED
 		col = col.lerp(RED, 0.5)
@@ -273,17 +274,34 @@ func _draw_unfinished(c: Vector2) -> bool:
 	return true
 
 
-## The words under the ring: which key casts, and where a crafted spell goes.
+func _no_target(spell: Dictionary) -> bool:
+	return SpellBook.is_aimed(spell) and crafter.can_cast.is_valid() and not crafter.can_cast.call(spell)
+
+
+## The words under the ring: which key casts, or which crafts and where the
+## crafted spell goes.
 func _cast_how(spell: Dictionary, typing: bool) -> String:
-	var two_hands := crafter.loadout == SpellCrafter.Loadout.TWO_HANDS
 	var key := _key(&"spell_cast").to_upper()
-	if two_hands and typing:
+	if not typing:
+		return key
+	var two_hands := crafter.loadout == SpellCrafter.Loadout.TWO_HANDS
+	if two_hands:
 		key = "%s / %s" % [key, _key(&"spell_cast_2").to_upper()]
 	if SpellBook.is_passive(spell):
 		return "%s: SWITCH ON" % key
-	if two_hands and typing:
-		return "%s: INTO %s HAND" % [key, "LEFT" if crafter.next_hand == 0 else "RIGHT"]
-	return key
+	if two_hands:
+		return _two_hands_how(spell, key)
+	return "%s: CRAFT" % key
+
+
+## Two hands, while typing: where each click would put the spell.
+func _two_hands_how(spell: Dictionary, keys: String) -> String:
+	var held := crafter.hand_holding(spell)
+	if held < 0:
+		return "%s: INTO %s HAND" % [keys, "LEFT" if crafter.next_hand == 0 else "RIGHT"]
+	var here := _key(SpellCrafter.HAND_ACTIONS[held]).to_upper()
+	var other := _key(SpellCrafter.HAND_ACTIONS[1 - held]).to_upper()
+	return "%s: KEEP   %s: SWAP HANDS" % [here, other]
 
 
 func _draw_right_hand(c: Vector2) -> void:
@@ -350,7 +368,7 @@ func _draw_mix_status(at: Vector2, failed: bool) -> void:
 		_text(at + Vector2(0.0, 42.0), "three different elements", 13, Color(UiTheme.DIM, crafter.fizzle_time))
 	elif not spell.is_empty():
 		_text(at + Vector2(0.0, 20.0), str(spell["name"]), 20, SpellBook.color_of(spell), 5)
-		_text(at + Vector2(0.0, 42.0), "%s   %s" % [SpellBook.tag(spell), _key(&"spell_cast").to_upper()], 13, UiTheme.TEXT)
+		_text(at + Vector2(0.0, 42.0), "%s   %s: craft" % [SpellBook.tag(spell), _key(&"spell_cast").to_lower()], 13, UiTheme.TEXT)
 	elif crafter.code.is_empty():
 		_text(at + Vector2(0.0, 30.0), "press 3 element keys", 14, UiTheme.DIM)
 	elif left > 0:
@@ -395,7 +413,7 @@ func _draw_radial(c: Vector2) -> void:
 	if depth > 0 and now.is_empty():
 		line = "%d more to pick" % (SpellBook.CODE_LENGTH - depth)
 	if not now.is_empty():
-		line = "let go, then %s: %s" % [_key(&"spell_cast").to_lower(), str(now["name"])]
+		line = "let go, then %s: craft %s" % [_key(&"spell_cast").to_lower(), str(now["name"])]
 		line_col = SpellBook.color_of(now).lightened(0.3)
 	_text_center(center.x, center.y + outer + 22.0, line, 14, line_col, 3)
 
@@ -482,7 +500,7 @@ func _draw_recipe_panel() -> void:
 	var rect := Rect2(26.0, size.y * 0.24, 360.0, 56.0 + spells.size() * row_h)
 	draw_style_box(_panel_box, rect)
 	_text(rect.position + Vector2(18.0, 28.0), "YOUR SPELLS", 14, UiTheme.CYAN)
-	_text(rect.position + Vector2(140.0, 28.0), "%s casts" % _key(&"spell_cast").to_lower(), 12, UiTheme.DIM)
+	_text(rect.position + Vector2(140.0, 28.0), "%s crafts" % _key(&"spell_cast").to_lower(), 12, UiTheme.DIM)
 	_draw_recipe_rows(spells, rect.position + Vector2(18.0, 38.0), rect.size.x - 36.0, row_h, 0.95)
 
 

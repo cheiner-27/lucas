@@ -134,6 +134,14 @@ godot --headless --path game --script res://tools/build_level.gd
 
   Then run `./wizard-movement-prototype.x86_64 --headless --fixed-fps 120`, and delete `override.cfg` afterwards. Checked in Docker on Ubuntu 24.04 and Debian 10: the tests pass. On Ubuntu, under a virtual display with Mesa's software drivers, the window rendered with Vulkan, with forced OpenGL, and with no Vulkan driver (the automatic switch).
 
+## Windows build
+
+`python game/tools/build_windows.py --godot /path/to/godot-4.7.2` exports the `Windows` preset into `build/windows`: one .exe with the game data inside. It then zips that file with `game/tools/windows_readme.txt` (run instructions and controls) into `wizard-movement-prototype-windows-x86_64.zip`.
+
+- **Templates.** It needs `windows_release_x86_64.exe` and `version.txt` from the same official Godot 4.7.2 export templates, in the same folder as the Linux ones.
+- **Icon and signing.** The .exe keeps Godot's icon and file details (changing them needs rcedit, which the preset leaves off) and is not signed, so Windows SmartScreen asks first: "More info", then "Run anyway". The readme says so.
+- **Checking a build.** The same `override.cfg` trick works: put it next to the .exe, run `wizard-movement-prototype.exe --headless --fixed-fps 120`, then delete it.
+
 ## Code map
 
 | Path | What it is |
@@ -147,5 +155,5 @@ godot --headless --path game --script res://tools/build_level.gd
 | `spells/` | Spell crafting and the built spells: see [SPELLS.md](SPELLS.md). |
 | `enemies/`, `run/`, `level/arena.gd`, `level/spiral_layout.gd`, `arena.tscn` | The combat run: see [SWARM.md](SWARM.md). |
 | `ui/`, `fx/`, `audio/` | HUD, menus, tuning panel, shaders, synthesized sound. |
-| `tools/` | Level builder, screenshots, web and Linux builds, input map setup. |
+| `tools/` | Level builder, screenshots, web, Linux and Windows builds, input map setup. |
 | `tests/` | Unit tests and the swarm benchmark. |

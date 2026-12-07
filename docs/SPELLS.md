@@ -6,16 +6,16 @@
 
 - **Six elements:** Fire, Water, Ground, Air, Light, Dark.
 - **Kit:** at the start of a run you pick 4 of them. The order you pick them in sets their keys: element keys 1 to 4 (by default the keys 1, 2, 3, 4), and up, right, down, left in the radial.
-- **Code:** three presses, each adding an element from your kit. **A click confirms** and casts what the code makes. A click on a code of one or two presses is refused and the code is kept, so you can finish it; the crosshair says how many presses are left.
-- **The spell is kept.** A crafted spell goes into a slot (which one depends on the slot layout below), and a click with no code typed casts it again.
-- **Cooldowns.** Each spell has its own cooldown, shown as a sweep around the crosshair ring and as "READY IN 0.4 s". A click during it is refused. Switching a passive on has a 0.5 s cooldown.
+- **Code:** three presses, each adding an element from your kit. **A click confirms** it: the spell goes into a slot and is not cast, so crafting works during the spell's cooldown and with nothing to aim at. A click on a code of one or two presses is refused and the code is kept, so you can finish it; the crosshair says how many presses are left.
+- **The spell is kept.** A crafted spell goes into a slot (which one depends on the slot layout below), and a click with no code typed casts it.
+- **Cooldowns.** Each spell has its own cooldown, shown as a sweep around the crosshair ring and as "READY IN 0.4 s". A cast during it is refused; crafting is not. Crafting starts no cooldown, so the passives' 0.5 s cooldown setting is unused for now.
 - **What a code makes** depends only on which elements are in it:
   - The same element three times makes that element's **pure spell**. Fire, Fire, Fire is Fireball.
   - Two different elements, either one twice and in any order, make their **pair spell**. Fire, Fire, Air and Air, Fire, Air are both Blast Jump. The recipe lists show a pair as its first key twice, then the second (1 1 2).
   - Three different elements make nothing yet, and fizzle when clicked (see the decisions below).
 - A fourth press starts a new code.
 - **Active** spells fire on the click. **Passive** spells stay on: with one or two hands you have one passive slot, and casting another passive replaces it; on the hotbar every passive in a slot is on.
-- **Aimed** spells (Void Tether, Eclipse Step, Meteor Dive, Quagmire and Undertow) need something in range under the crosshair. With nothing in range the click is refused and the code is kept, so you can aim and click again. Burrow and Stone Spring need ground (see below) and are refused the same way.
+- **Aimed** spells (Void Tether, Eclipse Step, Meteor Dive, Quagmire and Undertow) need something in range under the crosshair. With nothing in range the cast is refused; aim and click again. Crafting one needs no target. Burrow and Stone Spring need ground (see below) and are refused the same way.
 
 So any kit can make 10 spells: 4 pure spells and 6 pair spells.
 
@@ -54,7 +54,7 @@ Numbers are the defaults in `spells/spell_settings.gd`; every one is on the Spel
 | Air + Dark | **Void Tether** | Active, movement | Latches onto the surface under the crosshair, up to 35 m away, and reels you in: a 9 m/s kick toward the anchor, then pulling up to 26 m/s, with sideways drift fading out and a quarter of normal gravity. It ends when you arrive (popping you up 5 m/s to clear a ledge lip), after 2 s, if you get snagged, or when you crouch. Jump to let go early: you keep all your speed and get a 6 m/s hop. Your double jump is refilled when the tether latches. 0.75 s cooldown. |
 | Light + Dark | **Eclipse Step** | Active, movement | Teleports you to the spot under the crosshair, up to 25 m away, keeping your speed. Aim at a floor to stand on it; at a wall up to 1.6 m below its top to land on top of it; at a taller wall to arrive on the floor in front of it; at open sky to arrive in mid-air. If the body doesn't fit where you aim, it backs off along your line of sight until it does. A ring, a body-sized column and a beam show where you would arrive. 1.5 s cooldown. |
 
-While your code makes an aimed spell, a marker shows the target: an orb where the tether would latch, the arrival marker for the teleport, or a ring on the ground for Meteor Dive, Quagmire, Undertow and Burrow. The crosshair says **NO TARGET IN RANGE** when there is nothing to aim at.
+While the spell a left click would cast is aimed (or the right hand's, if only that one is), or the code you are typing makes one, a marker shows the target: an orb where the tether would latch, the arrival marker for the teleport, or a ring on the ground for Meteor Dive, Quagmire, Undertow and Burrow. The crosshair says **NO TARGET IN RANGE** when there is nothing to aim at.
 
 **Not done yet:** enemies walk through Stone Spring's pillar (their map of walls is fixed when the level loads), and Kindled Souls only chains through enemies that are already hurt, because its blast falls off to half at the edge. Mud and whirlpools only matter on the ground, where the enemies are.
 
@@ -85,9 +85,9 @@ Two settings, switched separately, in the Esc menu or with **F2** (typing) and *
 
 | Typing | How it works | Movement while crafting |
 | --- | --- | --- |
-| **Menu first** (default) | The menu key (Q) opens the mix menu, which lists every spell your kit makes and the keys for it. Press 3 element keys, then click to cast; the menu closes. The menu key again closes it without casting. With the menu closed, element keys do nothing and a click casts the spell you have ready. | Full, and you can aim while the menu is open. |
+| **Menu first** (default) | The menu key (Q) opens the mix menu, which lists every spell your kit makes and the keys for it. Press 3 element keys, then click to craft; the menu closes. The menu key again closes it without casting. With the menu closed, element keys do nothing and a click casts the spell you have ready. | Full, and you can aim while the menu is open. |
 | **Keys always live** | Element keys type at any time; a recipe list appears while you type. The menu key shows or hides the recipe list and keeps the code. The code waits for the click with no time limit, so you can aim first. | Full. |
-| **Radial** | Hold Tab and flick the mouse toward an element. Each pick opens the next wheel further out in that direction, and every direction is labeled with the spell it leads to, or with its element while it could still lead to more than one. Directions that would make nothing cannot be picked. The third pick closes the wheel. Let go of Tab when the label says what you want: the wheel closes and the code stays, so you can aim, then click to cast. Tapping Tab clears the code. | Full, but the mouse cannot turn you while the wheel is open. |
+| **Radial** | Hold Tab and flick the mouse toward an element. Each pick opens the next wheel further out in that direction, and every direction is labeled with the spell it leads to, or with its element while it could still lead to more than one. Directions that would make nothing cannot be picked. The third pick closes the wheel. Let go of Tab when the label says what you want: the wheel closes and the code stays, then click to craft. Tapping Tab clears the code. | Full, but the mouse cannot turn you while the wheel is open. |
 
 **Radial sensitivity.** A pick needs the mouse movement that would turn your view 14 degrees at your mouse sensitivity (about 200 counts at the default 0.07), so it feels the same at any mouse DPI. After each pick the mouse is ignored for 0.15 s, so the end of a flick cannot pick again in the next wheel. Both numbers are constants at the top of `spells/spell_crafter.gd`.
 
@@ -96,7 +96,7 @@ Two settings, switched separately, in the Esc menu or with **F2** (typing) and *
 | Slots | What you have | Casting | What a new spell replaces |
 | --- | --- | --- | --- |
 | **One hand** (default) | One active spell in hand, one passive | Left click | An active replaces the one in hand; a passive replaces the passive |
-| **Two hands** | Two active spells, one passive | Left click casts the left hand, right click the right | Actives go left, then right, then left again, whichever click crafts them; a passive replaces the passive and skips no hand |
+| **Two hands** | Two active spells, one passive | Left click casts the left hand, right click the right | A new active replaces the older hand: left, then right, then left again, whichever click crafts it. A spell already in a hand stays put if crafted with that hand's click, and swaps hands with the other spell if crafted with the other click (the older spell is still replaced next). A passive replaces the passive and skips no hand |
 | **Hotbar** | Four slots, each active or passive | Left click casts the selected slot (a passive slot casts nothing) | The first empty slot, otherwise the selected one. Every passive on the bar is on |
 
 On the hotbar, Z, X, F and G select slots 1 to 4 and the mouse wheel steps through them, wrapping round. A crafted active spell becomes the selected slot, so the next click recasts it; a crafted passive leaves the selection where it was. A spell already on the bar can be crafted into a second slot. With two hands, right click casts instead of blinking (E and mouse button 4 still blink).
@@ -118,7 +118,7 @@ Every keyboard and mouse key can be rebound in **Esc > Controls**: click an acti
 | Hotbar next and previous | Mouse wheel down and up |
 | Switch typing, switch slots | F2, F5 |
 
-The crosshair shows what a click would cast (the code being typed, how many presses it still needs, or else the spell ready to cast, with its cooldown); with two hands, the right hand's spell is named under it. The staff crystal takes that spell's color. The bar at the bottom left shows your kit with its keys, then your slots: the hand and passive, or both hands with the one the next spell replaces marked NEXT. The hotbar is four boxes centered at the bottom, under the speed readout, which moves up to make room. Key names everywhere, the H help panel included, follow your bindings. The help panel leaves out moving, looking and the spell keys.
+The crosshair shows what a click would do: craft the code being typed (and where it would go), how many presses it still needs, or else cast the spell ready, with its cooldown; with two hands, the right hand's spell is named under it. The staff crystal takes that spell's color. The bar at the bottom left shows your kit with its keys, then your slots: the hand and passive, or both hands with the one the next spell replaces marked NEXT. The hotbar is four boxes centered at the bottom, under the speed readout, which moves up to make room. Key names everywhere, the H help panel included, follow your bindings. The help panel leaves out moving, looking and the spell keys.
 
 Gamepad (mapped, but not yet tried with a controller): the left bumper opens the mix menu or the radial, the D-pad types elements (up, right, down, left are elements 1 to 4) or picks in the radial (which also takes the right stick), the right trigger casts and the left trigger casts the right hand. The hotbar has no gamepad buttons yet.
 
@@ -127,11 +127,11 @@ Gamepad (mapped, but not yet tried with a controller): the left bumper opens the
 `tests/test_runner.gd` has 37 spell tests and 7 swarm tests alongside the 30 movement tests.
 
 - **Crafting:** the table has one pure spell per element and one spell per pair; codes need exactly three presses and ignore order; a pair works with either element twice; recipes list as 1 1 1 and 1 1 2; every one of the 15 kits keeps the balance promise above.
-- **In hand and cooldowns:** a cast spell stays in hand and recasts with a click, a click during its cooldown is refused, a passive doesn't replace it, a new code swaps it, and a new kit empties the hand and the passive slot.
+- **In hand and cooldowns:** crafting puts a spell in hand without casting it, a click casts it and it stays in hand, a click during its cooldown is refused, crafting during the cooldown works, a passive doesn't replace it, a new code swaps it, and a new kit empties the hand and the passive slot.
 - **Each typing's input flow:** a click on an unfinished code is refused and keeps it; the radial's pick distance, the pause after a pick, labels that name the one spell a pick leads to, release to keep and tap to clear.
-- **Two hands:** new spells alternate left, right, left whichever click crafts them, a passive skips no hand, and each click casts its hand. Right click is not a cast in the other layouts.
+- **Two hands:** new spells alternate left, right, left whichever click crafts them, a passive skips no hand, and each click casts its hand. Crafting a held spell with its own click changes nothing; with the other click it swaps the hands instead of copying it into both, and the older spell is still replaced next. A swap works during a cooldown. Right click is not a cast in the other layouts.
 - **Hotbar:** spells fill empty slots, then replace the selected one; every passive on the bar is on, and goes off when replaced; slot keys and the wheel select, wrapping round; a click casts the selected slot, and nothing on a passive.
-- **Aimed spells:** a click with nothing in range is refused and keeps the code.
+- **Aimed spells:** crafting needs no target; a cast with nothing in range is refused; the target markers follow the spell in hand.
 - **Resets:** pausing, or switching typing, slots or kit, starts clean; slots and kit changes empty every slot, passives included.
 - **Bindings:** right click blinks except with two hands, and the defaults (Q, Z X F G) are in place.
 - **Rebinding:** a new key replaces an action's keyboard and mouse keys but keeps its gamepad button, the label follows, a key two actions share is flagged, a real key press reaches the crafter, and reset brings the defaults back.

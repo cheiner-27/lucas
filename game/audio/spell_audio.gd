@@ -46,6 +46,8 @@ func _ready() -> void:
 	crafter.menu_toggled.connect(func(open: bool) -> void: _play("tick", 1.0, 1.25 if open else 0.85))
 	crafter.cast_cooling.connect(func(_s: Dictionary) -> void: _play("tick", 0.6, 0.7))
 	crafter.spell_created.connect(_on_spell_created)
+	crafter.spell_crafted.connect(func(spell: Dictionary) -> void:
+		_play("passive" if SpellBook.is_passive(spell) else "ready", 1.0, 1.0 if SpellBook.is_passive(spell) else 1.3))
 	player.grapple_started.connect(func(_anchor: Vector3) -> void: _play("zap", 1.0, _rng.randf_range(0.95, 1.05)))
 	player.grapple_ended.connect(func() -> void: _play("ready", 0.5, 2.0))
 	player.eclipse_stepped.connect(func(_from: Vector3, _to: Vector3) -> void:

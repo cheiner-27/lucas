@@ -20,12 +20,12 @@ CONTROLS
   Space .......... jump; press again in the air to double jump
   Shift .......... sprint
   Ctrl or C ...... crouch; slide when moving fast
-  E .............. blink (2 charges)
+  E, right click . blink (2 charges)
   Spells ......... the keys are shown at the bottom left;
                    F2 and F5 switch between the crafting styles;
                    Esc > Controls rebinds any key
   Esc ............ menu: settings, spell kit, and the switch between
-                   the time trial and the swarm sandbox
+                   the time trial and the combat run
   R .............. restart the run
   H .............. show or hide the help panel
   F1 ............. live tuning sliders

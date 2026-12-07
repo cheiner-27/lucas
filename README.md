@@ -10,6 +10,8 @@ This repository currently holds the **movement prototype**: a surf map in the sk
 2. Open `game/project.godot` and press **F5**.
 3. Click to capture the mouse. WASD, Space, Shift, Ctrl or C, and E to blink. F1 opens live tuning. Spells: the keys are shown at the bottom left, F2 and F5 switch between the crafting prototypes, Esc picks your kit, and Esc > Controls rebinds any key. The Esc menu also switches between the surf time trial and the combat run.
 
+Playtesters without Godot: `game/tools/build_windows.py` and `game/tools/build_linux.py` make a zip or tar.xz with one runnable file and a readme ([docs/MOVEMENT.md](docs/MOVEMENT.md#windows-build)).
+
 Controls, every move, tuning and tests: [docs/MOVEMENT.md](docs/MOVEMENT.md). Spell crafting: [docs/SPELLS.md](docs/SPELLS.md). Combat run, enemies and performance: [docs/SWARM.md](docs/SWARM.md).
 
 ## Check it

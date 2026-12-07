@@ -1,9 +1,9 @@
 class_name SpellCrafter
 extends Node
 ## Spell crafting input. Each press adds one element from your kit to the code
-## (three of them); a click confirms and casts whatever the code makes,
-## and that spell is kept in a slot, so a click with no code typed casts it
-## again once its cooldown is over.
+## (three of them); a click confirms it, which crafts the spell into a slot
+## without casting it. A click with no code typed casts the spell in the slot
+## once its cooldown is over.
 ##
 ## Two settings are prototyped side by side (docs/SPELLS.md):
 ## - `scheme`, how a code is typed: menu first, keys always live, or radial.
@@ -23,7 +23,10 @@ signal pick_blocked
 signal cast_blocked(spell: Dictionary)
 ## A click on a spell whose cooldown is not over yet.
 signal cast_cooling(spell: Dictionary)
+## A spell was cast.
 signal spell_created(spell: Dictionary)
+## A code was confirmed and its spell put into a slot (not cast).
+signal spell_crafted(spell: Dictionary)
 ## The passives switched on changed: the passive slot, or every passive on
 ## the hotbar.
 signal passives_changed(ids: Array[StringName])
@@ -37,7 +40,7 @@ enum Scheme { MENU, RADIAL, KEYS }
 ## Where crafted spells are kept.
 enum Loadout { ONE_HAND, TWO_HANDS, HOTBAR }
 ## What a click did.
-enum Result { NONE, CAST, FIZZLED, BLOCKED, COOLING, INCOMPLETE }
+enum Result { NONE, CAST, CRAFTED, FIZZLED, BLOCKED, COOLING, INCOMPLETE }
 
 const SCHEME_NAMES: PackedStringArray = ["Menu first", "Radial", "Keys always live"]
 const LOADOUT_NAMES: PackedStringArray = ["One hand", "Two hands", "Hotbar"]
@@ -170,6 +173,15 @@ func ready_spell(hand := 0) -> Dictionary:
 			return hands[0] if hand == 0 else {}
 
 
+## The spell whose target markers show: the code being typed, or else the
+## spell ready for left click, or the right hand's if only that one is aimed.
+func aim_spell() -> Dictionary:
+	if not code.is_empty():
+		return preview()
+	var left := ready_spell(0)
+	return left if left.is_empty() or SpellBook.is_aimed(left) or not SpellBook.is_aimed(ready_spell(1)) else ready_spell(1)
+
+
 ## The ids of the passives switched on.
 func passives_on() -> Array[StringName]:
 	var out: Array[StringName] = []
@@ -183,23 +195,13 @@ func passives_on() -> Array[StringName]:
 	return out
 
 
-## A click: cast what the code makes, or with no code typed, the spell ready
-## in `hand` (0 is left click, 1 right click). A spell made from a code is
-## kept (see _keep). Three different elements fizzle. A code shorter than
-## three presses, a spell still cooling down, or an aimed spell with nothing
-## in range, is refused and the code is kept.
+## A click of `hand` (0 is left click, 1 right click). With a code typed it
+## crafts (see _craft). With none it casts the spell ready in that hand,
+## unless it is still cooling down or an aimed spell has nothing in range.
 func create(hand := 0) -> Result:
-	var from_code := not code.is_empty()
-	if from_code and code.size() < SpellBook.CODE_LENGTH:
-		code_incomplete.emit()
-		return Result.INCOMPLETE
-	var spell := preview() if from_code else ready_spell(hand)
-	if from_code and spell.is_empty():
-		fizzle_code = code.duplicate()
-		fizzle_time = 1.0
-		code.clear()
-		fizzled.emit()
-		return Result.FIZZLED
+	if not code.is_empty():
+		return _craft(hand)
+	var spell := ready_spell(hand)
 	if spell.is_empty():
 		return Result.NONE
 	if cooldown_left(spell) > 0.0:
@@ -208,12 +210,29 @@ func create(hand := 0) -> Result:
 	if can_cast.is_valid() and not can_cast.call(spell):
 		cast_blocked.emit(spell)
 		return Result.BLOCKED
-	code.clear()
-	if from_code:
-		_keep(spell)
 	_start_cooldown(spell)
 	spell_created.emit(spell)
 	return Result.CAST
+
+
+## Confirm the code: its spell goes into a slot (see _keep) and is not cast,
+## so cooldowns and targets don't matter. Three different elements fizzle; a
+## code shorter than three presses is refused and kept.
+func _craft(hand: int) -> Result:
+	if code.size() < SpellBook.CODE_LENGTH:
+		code_incomplete.emit()
+		return Result.INCOMPLETE
+	var spell := preview()
+	if spell.is_empty():
+		fizzle_code = code.duplicate()
+		fizzle_time = 1.0
+		code.clear()
+		fizzled.emit()
+		return Result.FIZZLED
+	code.clear()
+	_keep(spell, hand)
+	spell_crafted.emit(spell)
+	return Result.CRAFTED
 
 
 func _start_cooldown(spell: Dictionary) -> void:
@@ -226,11 +245,10 @@ func _start_cooldown(spell: Dictionary) -> void:
 
 ## Where a crafted spell goes:
 ## - One hand: an active spell into the hand, a passive into the passive slot.
-## - Two hands: actives into the left, then the right, then the left again;
-##   a passive into the passive slot.
+## - Two hands: see _keep_in_hands; a passive into the passive slot.
 ## - Hotbar: the first empty slot, otherwise the selected slot. An active
 ##   spell also becomes the selected one, so the next click recasts it.
-func _keep(spell: Dictionary) -> void:
+func _keep(spell: Dictionary, hand: int) -> void:
 	if loadout == Loadout.HOTBAR:
 		var i := _first_empty_slot()
 		if i < 0:
@@ -243,10 +261,33 @@ func _keep(spell: Dictionary) -> void:
 		passive = spell
 		passives_changed.emit(passives_on())
 	elif loadout == Loadout.TWO_HANDS:
-		hands[next_hand] = spell
-		next_hand = 1 - next_hand
+		_keep_in_hands(spell, hand)
 	else:
 		hands[0] = spell
+
+
+## Two hands. A new spell replaces the older of the two: the left hand
+## first, then the right, then the left again. A spell already in a hand
+## stays there when crafted with that hand's click, and swaps hands with the
+## other spell when crafted with the other click. The older spell is still
+## the one replaced next, wherever it moved to.
+func _keep_in_hands(spell: Dictionary, hand: int) -> void:
+	var held := hand_holding(spell)
+	if held < 0:
+		hands[next_hand] = spell
+		next_hand = 1 - next_hand
+	elif held != hand:
+		hands[held] = hands[hand]
+		hands[hand] = spell
+		next_hand = 1 - next_hand
+
+
+## Two hands: the hand holding this spell, or -1.
+func hand_holding(spell: Dictionary) -> int:
+	for i in hands.size():
+		if not hands[i].is_empty() and hands[i]["id"] == spell.get("id"):
+			return i
+	return -1
 
 
 func _first_empty_slot() -> int:
@@ -371,10 +412,10 @@ func _menu_input(event: InputEvent) -> bool:
 		return true
 	var hand := _cast_hand(event)
 	if hand >= 0:
-		# Menu open: cast the code (or the ready spell) and close it.
+		# Menu open: craft the code (or cast the ready spell) and close it.
 		# Menu closed: cast the ready spell.
 		var result := create(hand)
-		if result == Result.CAST:
+		if result == Result.CAST or result == Result.CRAFTED:
 			_set_menu(false)
 		return menu_open or result != Result.NONE
 	if menu_open:

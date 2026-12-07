@@ -114,7 +114,7 @@ func _update_markers() -> void:
 	_area_ring.visible = false
 	if crafter == null or player.state == Player.State.GRAPPLE:
 		return
-	var spell := crafter.preview()
+	var spell := crafter.aim_spell()
 	if spell.is_empty():
 		return
 	var pulse := 1.0 + 0.15 * sin(_time * 8.0)

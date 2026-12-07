@@ -1001,8 +1001,9 @@ func _check_kit_is_playable(kit: Array) -> void:
 
 func test_spell_menu_first() -> void:
 	var c := _crafter(SpellCrafter.Scheme.MENU)
-	var rec := {"created": [], "fizzles": 0}
+	var rec := {"created": [], "crafted": [], "fizzles": 0}
 	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	c.spell_crafted.connect(func(spell: Dictionary) -> void: (rec["crafted"] as Array).append(spell["id"]))
 	c.fizzled.connect(func() -> void: rec["fizzles"] += 1)
 	check(not _act(c, &"rune_1"), "element keys do nothing while the mix menu is closed")
 	check(not _act(c, &"spell_cast"), "left click does nothing while the mix menu is closed")
@@ -1010,13 +1011,14 @@ func test_spell_menu_first() -> void:
 	check(c.menu_open, "the menu key should open the mix menu")
 	_keys(c, [&"rune_2", &"rune_2"]) # Fire, Fire
 	check(c.preview().is_empty(), "two keys make nothing yet")
-	check(_act(c, &"spell_cast") and c.code == [1, 1] and rec["created"].is_empty() and rec["fizzles"] == 0,
+	check(_act(c, &"spell_cast") and c.code == [1, 1] and rec["crafted"].is_empty() and rec["fizzles"] == 0,
 		"a click on two keys is refused and keeps the code")
 	_act(c, &"rune_1") # and Air
 	check(_id(c.preview()) == &"blast_jump", "Fire, Fire, Air makes the pair spell")
 	_act(c, &"spell_cast")
-	check(rec["created"] == [&"blast_jump"], "left click should cast Blast Jump, got %s" % [rec["created"]])
-	check(not c.menu_open and c.code.is_empty(), "casting closes the menu and clears the code")
+	check(rec["crafted"] == [&"blast_jump"] and _id(c.hands[0]) == &"blast_jump", "left click crafts Blast Jump into hand")
+	check(rec["created"].is_empty(), "...without casting it")
+	check(not c.menu_open and c.code.is_empty(), "crafting closes the menu and clears the code")
 	_act(c, &"spell_menu")
 	_keys(c, [&"rune_1", &"rune_2", &"rune_3"]) # Air, Fire, Water
 	check(c.preview().is_empty(), "three different elements make nothing")
@@ -1037,7 +1039,7 @@ func test_spell_radial() -> void:
 	var c := _crafter(SpellCrafter.Scheme.RADIAL)
 	var rec := {"blocked": 0, "created": []}
 	c.pick_blocked.connect(func() -> void: rec["blocked"] += 1)
-	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	c.spell_crafted.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
 	_act(c, &"spell_radial")
 	check(c.menu_open and c.look_locked(), "holding Tab should open the radial and hold the view still")
 	_flick(c, Vector2(80.0, 0.0)) # 8 degrees of turn: under the pick distance
@@ -1070,7 +1072,7 @@ func test_spell_radial() -> void:
 		"Air, Fire, Air makes Blast Jump and the third pick closes the wheel")
 	_act(c, &"spell_radial", false)
 	check(c.code == [0, 1, 0], "...and the code is kept, so you can aim")
-	check(_act(c, &"spell_cast") and rec["created"] == [&"blast_jump"], "left click casts it")
+	check(_act(c, &"spell_cast") and rec["created"] == [&"blast_jump"], "left click crafts it")
 	_act(c, &"spell_radial")
 	_flick(c, Vector2(-200.0, 0.0)) # left: Dark
 	_act(c, &"spell_radial", false)
@@ -1108,13 +1110,16 @@ func test_spell_aimed_needs_target() -> void:
 	c.cast_blocked.connect(func(_spell: Dictionary) -> void: rec["blocked"] += 1)
 	c.spell_created.connect(func(_spell: Dictionary) -> void: rec["created"] += 1)
 	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark, Dark
-	check(_id(c.preview()) == Player.TETHER, "Air, Dark, Dark makes Void Tether")
+	check(_id(c.preview()) == Player.TETHER and _id(c.aim_spell()) == Player.TETHER,
+		"Air, Dark, Dark makes Void Tether, and its target shows while typing")
 	_act(c, &"spell_cast")
-	check(rec["blocked"] == 1 and rec["created"] == 0, "with nothing to aim at, the click is refused")
-	check(c.code == [0, 3, 3], "...and the code is kept, to aim and click again")
+	check(_id(c.hands[0]) == Player.TETHER and rec["blocked"] == 0, "crafting needs no target")
+	check(_id(c.aim_spell()) == Player.TETHER, "the target shows for the spell in hand")
+	_act(c, &"spell_cast")
+	check(rec["blocked"] == 1 and rec["created"] == 0, "with nothing to aim at, the cast is refused")
 	rec["ok"] = true
 	_act(c, &"spell_cast")
-	check(rec["created"] == 1 and c.code.is_empty(), "with a target it casts")
+	check(rec["created"] == 1, "with a target it casts")
 
 
 func test_spell_crafter_resets() -> void:
@@ -1216,6 +1221,27 @@ func test_spell_two_hands() -> void:
 	_act(c, &"spell_cast")
 	_act(c, &"spell_cast_2")
 	check(rec["created"] == [&"undertow", Player.TETHER], "left and right click cast their hands, got %s" % [rec["created"]])
+	# Hands: Undertow (left), Tether (right, older, so replaced next).
+	_keys(c, [&"rune_3", &"rune_4", &"rune_4"]) # Undertow again
+	_act(c, &"spell_cast")
+	check(_id(c.hands[0]) == &"undertow" and _id(c.hands[1]) == Player.TETHER and c.next_hand == 1,
+		"crafting the left hand's spell with left click changes nothing")
+	_keys(c, [&"rune_3", &"rune_4", &"rune_4"])
+	_act(c, &"spell_cast_2")
+	check(_id(c.hands[1]) == &"undertow" and _id(c.hands[0]) == Player.TETHER,
+		"crafting the left hand's spell with right click swaps the hands, not a copy in both")
+	check(c.next_hand == 0, "the older spell (Tether) is still replaced next, now in the left hand")
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
+	_act(c, &"spell_cast_2")
+	check(_id(c.hands[0]) == &"fireball" and _id(c.hands[1]) == &"undertow", "a new spell replaces the older one")
+	c.cooldown_for = func(_id: StringName) -> float: return 5.0
+	_act(c, &"spell_cast_2") # cast Undertow: 5 s cooldown
+	_keys(c, [&"rune_3", &"rune_4", &"rune_4", &"spell_cast"])
+	check(_id(c.hands[0]) == &"undertow" and _id(c.hands[1]) == &"fireball", "a swap works during the cooldown")
+	var empty := _crafter(SpellCrafter.Scheme.KEYS, SpellCrafter.Loadout.TWO_HANDS)
+	_keys(empty, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast", &"rune_2", &"rune_2", &"rune_2", &"spell_cast_2"])
+	check(empty.hands[0].is_empty() and _id(empty.hands[1]) == &"fireball" and empty.next_hand == 0,
+		"swapping into an empty right hand leaves the left empty and next")
 	var one := _crafter(SpellCrafter.Scheme.KEYS)
 	_act(one, &"rune_2")
 	check(not _act(one, &"spell_cast_2") and one.code == [1], "right click is not a cast outside two hands")
@@ -1469,9 +1495,13 @@ func test_spell_stays_in_hand() -> void:
 	c.cast_cooling.connect(func(_spell: Dictionary) -> void: rec["cooling"] += 1)
 	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
 	_act(c, &"spell_cast")
-	check(rec["created"] == [&"fireball"] and _id(c.hands[0]) == &"fireball", "casting puts the spell in hand")
+	check(rec["created"].is_empty() and _id(c.hands[0]) == &"fireball", "crafting puts the spell in hand without casting")
+	_act(c, &"spell_cast")
+	check(rec["created"] == [&"fireball"], "the next click casts it")
 	_act(c, &"spell_cast")
 	check((rec["created"] as Array).size() == 1 and rec["cooling"] == 1, "clicking again during the cooldown is refused")
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast"])
+	check(rec["cooling"] == 1 and c.code.is_empty(), "crafting a spell that is cooling down works")
 	check(c.cooldown_fraction(c.hands[0]) > 0.5, "the cooldown should be running, at %.2f" % c.cooldown_fraction(c.hands[0]))
 	await _seconds(0.55)
 	_act(c, &"spell_cast")
@@ -1490,7 +1520,7 @@ func test_spell_stays_in_hand() -> void:
 	_act(menu, &"spell_menu")
 	_keys(menu, [&"rune_2", &"rune_2", &"rune_2"])
 	_act(menu, &"spell_cast")
-	check(not menu.menu_open and _act(menu, &"spell_cast") and cast["n"] == 2,
+	check(not menu.menu_open and _act(menu, &"spell_cast") and cast["n"] == 1,
 		"menu first: with the menu closed, left click casts the spell in hand")
 
 
