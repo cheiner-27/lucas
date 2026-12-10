@@ -105,6 +105,9 @@ DDD:{n:'Black Hole',t:'active attack',d:'Orb pulls enemies in, then implodes',s:
 FFG:{n:'Meteor',t:'active attack',d:'Meteor drops on a targeted point after a short delay: AoE damage',s:'idea'},
 AAG:{n:'Tornado',t:'passive attack',d:'Every few seconds a tornado circles you, damaging and pushing enemies away',s:'idea'},
 LLF:{n:'Lightning Bolt',t:'active attack',d:'Shocks one enemy, then bounces to nearby enemies',s:'idea'},
+LLA:{n:'Flash Step',t:'active movement',d:'15 m dash through enemies, damaging everything on the path',s:'live'},
+DDW:{n:'Life Drain',t:'passive attack',d:'Aura drains nearby enemies and heals you for a percentage, up to a cap',s:'idea'},
+AAW:{n:'Blizzard',t:'active attack',d:'Target an area: freezes and damages enemies in it for a while',s:'idea'},
 };
 
 // Live pair spells that still cover both sides. "to" is the chosen code once decided.
@@ -113,19 +116,19 @@ const U=[
 ['FL','Radiant Aura','passive attack',''],['FD','Kindled Souls','passive attack',''],['WG','Quagmire','active attack',''],
 ['WA','Slipstream','passive movement',''],['WL','Mirage','passive movement',''],['WD','Undertow','active attack',''],
 ['GA','Stone Spring','active movement',''],['GL','Crystal Sentry','active attack',''],['GD','Burrow','active movement',''],
-['AL','Flash Step','active movement',''],['AD','Void Tether','active movement',''],['LD','Eclipse Step','active movement',''],
+['AL','Flash Step','active movement','LLA'],['AD','Void Tether','active movement',''],['LD','Eclipse Step','active movement',''],
 ];
 
 const M=[
 ['Projectile that explodes','Fireball'],['Instant piercing beam','Sunlance'],['Blast around you','Quake'],['Slam down from the air','Quake'],
-['Push enemies away','Tidal Wave'],['Pull enemies to a point','Black Hole (thrown orb), Undertow (placed zone)'],['Slow zone','Quagmire'],
-['Turret or summon','Crystal Sentry'],['Burn aura around you','Radiant Aura'],['On-kill effect','Kindled Souls'],['Straight-up launch','Updraft'],
+['Push enemies away','Tidal Wave'],['Pull enemies to a point','Black Hole (thrown orb), Undertow (placed zone)'],['Slow or freeze zone','Quagmire (slow), Blizzard (freeze + damage, idea)'],
+['Turret or summon','Crystal Sentry'],['Damage aura around you (passive)','Radiant Aura (burn), Life Drain (drain + heal, idea)'],['On-kill effect','Kindled Souls'],['Straight-up launch','Updraft'],
 ['Launch where you look','Blast Jump (burst), Steam Jet (sustained thrust)'],['Launch off a built object','Stone Spring'],['Leap to a target spot','Meteor Dive'],
 ['Dash through enemies','Flash Step'],['Teleport to aim point','Eclipse Step'],['Travel underground','Burrow'],['Grapple','Void Tether'],
-['Delayed strike at a target point','Meteor (idea)'],['Periodic pulse around you that pushes (passive)','Tornado (idea)'],['Chain hit that bounces between enemies','Lightning Bolt (idea)'],['Slide buff (passive)','Slipstream'],['Blink buff and decoy (passive)','Mirage'],
+['Delayed strike at a target point','Meteor (idea)'],['Periodic pulse around you that pushes (passive)','Tornado (idea)'],['Chain hit that bounces between enemies','Lightning Bolt (idea)'],['Healing / life steal (passive)','Life Drain (idea)'],['Freeze zone with damage','Blizzard (idea)'],['Slide buff (passive)','Slipstream'],['Blink buff and decoy (passive)','Mirage'],
 ];
 
-const Q=['Meteor (FFG) vs Meteor Dive: Meteor Dive now has to take FGG or be cut. If it stays, one of the two names should change.','Tornado (AAG) is the first Air spell that does not move you. Fine to drop the "Air is the movement element" rule?','Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
+const Q=['Life Drain vs Radiant Aura: both are passive damage auras around you. Keep both, or make Life Drain work differently (heal on kill, tether to the nearest enemy)?','Blizzard vs Quagmire: both are aimed zones that hold enemies in place. Quagmire now has to take GGW. Keep both, or rework one?','Meteor (FFG) vs Meteor Dive: Meteor Dive now has to take FGG or be cut. If it stays, one of the two names should change.','Tornado and Blizzard are Air spells that do not move you. Fine to drop the "Air is the movement element" rule?','Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
 
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dots=code=>[...code].map(k=>`<span class="dot" style="background:${col(k)}"></span>`).join('');
@@ -155,6 +158,7 @@ document.getElementById('triBody').innerHTML=tris.map(row).join('');
 
 const goes=pr=>{const a=pr[0]+pr,b=pr[1]+pr[1]+pr[0],ta=S[a],tb=S[b];if(ta&&tb)return 'both sides taken: cut or move it';if(ta)return `${b} (${a} is ${ta.n})`;if(tb)return `${a} (${b} is ${tb.n})`;return `${a} or ${b}?`};
 const un=U.filter(u=>!u[3]);
+const dec=Object.values(S);
 document.getElementById('nUn').textContent=un.length;
 document.getElementById('unBody').innerHTML=U.map(u=>`<tr><td class="code">${dots(u[0])} ${nm(u[0][0])} + ${nm(u[0][1])}</td><td>${esc(u[1])}</td><td>${esc(u[2])}</td><td>${u[3]?esc(u[3]):goes(u[0])}</td></tr>`).join('');
 document.getElementById('mechBody').innerHTML=M.map(m=>`<tr><td>${esc(m[0])}</td><td>${esc(m[1])}</td></tr>`).join('');
@@ -163,7 +167,7 @@ document.getElementById('qs').innerHTML=Q.map(q=>`<li>${esc(q)}</li>`).join('');
 const all=[...keys.map(k=>k+k+k),...ratios,...tris];
 const n=st=>all.filter(c=>status(c)===st).length;
 const filled=n('live')+n('idea');
-document.getElementById('count').innerHTML=[[`${filled} / 56`,'have a spell'],[n('live'),'live'],[n('idea'),'ideas'],[56-filled,'open'],[un.length,'pair spells to place']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+document.getElementById('count').innerHTML=[[`${filled} / 56`,'have a spell'],[n('live'),'live'],[n('idea'),'ideas'],[56-filled,'open'],[un.length,'pair spells to place'],[dec.filter(x=>x.t.includes('movement')).length,`movement of ${dec.length}`],[dec.filter(x=>x.t.includes('attack')).length,`attack of ${dec.length}`],[dec.filter(x=>x.t.includes('passive')).length,`passives of ${dec.length}`]].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
 
 addEventListener('click',e=>{const a=e.target.closest('a.c');if(!a)return;const t=document.querySelector(a.getAttribute('href'));if(t){t.classList.add('flash');setTimeout(()=>t.classList.remove('flash'),1500)}});
 }
