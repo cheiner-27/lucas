@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>56 spell combinations</title>
+<meta name="claude:search" content="A tracker for all 56 three-element spell codes in a six-element crafting system: pure spells, ratio pairs and triples. A 6 by 6 grid and a strip of triples show which codes have a spell and which are open, with a list of mechanics already used so ideas are not duplicated. Like a spellbook checklist or a recipe matrix.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a working checklist for a game designer, quick to scan on a phone.
+   IDEA: a grimoire's recipe matrix, elements on both edges.
+   PICTURE: the 6x6 grid (pure on the diagonal, ratios off it) plus the 20 triples.
+   COLOUR and TYPE: deep ink ground, the game's six element colours, Cinzel titles, Inter text.
+   LAYOUT: count, grid, then lists by section, one column on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2f8,#14111c);--card:light-dark(#fff,#1e1a29);--ink:light-dark(#1b1625,#ece8f4);--mute:light-dark(#6a6278,#9a92aa);--line:light-dark(#ddd8e6,#2f2940);--open:light-dark(#ebe7f1,#25202f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,14px);max-width:1100px;margin:0 auto}
+h1,h2{font-family:Cinzel,Georgia,serif;font-weight:600;line-height:1.1;text-wrap:balance;margin:0 0 6px}
+h1{font-size:clamp(26px,6vw,40px)}h2{font-size:22px;margin-top:32px}
+.sub{color:var(--mute);margin:0 0 14px;font-size:15px}
+.count{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 18px}
+.count div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.count b{font-size:22px;display:block;line-height:1.1}.count span{font-size:13px;color:var(--mute)}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
+.mx{display:grid;grid-template-columns:28px repeat(6,minmax(0,1fr));gap:3px}
+.mx .h{font-size:13px;font-weight:600;display:grid;place-items:center;border-radius:6px;color:#14111c;min-height:26px}
+.c{aspect-ratio:1;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:600;text-align:center;padding:2px;line-height:1.1;overflow:hidden;border:1px solid var(--line);background:var(--open);color:var(--mute);cursor:pointer;text-decoration:none}
+.c.live{background:var(--g);color:#14111c;border-color:transparent}
+.c.idea{background:transparent;border:2px dashed var(--g1);color:var(--ink)}
+.c.place{background:repeating-linear-gradient(135deg,var(--open) 0 6px,transparent 6px 12px);border-color:var(--g1);color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute);margin:10px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px}
+.tri{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.tri .c{aspect-ratio:auto;min-height:48px}
+.note{font-size:13px;color:var(--mute);margin-top:8px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.code{white-space:nowrap;font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:2px}
+.st{font-size:12px;padding:2px 7px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.st.live{background:#3a8a5c;color:#fff;border:0}.st.idea{background:#c9a227;color:#14111c;border:0}
+.flash{outline:3px solid #c9a227;outline-offset:2px}
+.scroll a{flex:none}html{scroll-padding-top:20px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.c{font-size:9px}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<div class="band">
+  <h1>All 56 spell codes</h1>
+  <p class="sub">Three presses from six elements. Amounts count, order doesn't: FFW and FWW are different, unrelated spells. Tap a cell to jump to its row.</p>
+  <div class="count" id="count"></div>
+  <div class="top">
+    <div>
+      <div class="mx" id="mx"></div>
+      <p class="note">Row = the element pressed twice, column = the one pressed once. The diagonal is the pure spells.</p>
+    </div>
+    <div>
+      <h2 style="margin-top:0">Triples (20)</h2>
+      <div class="tri" id="tri"></div>
+      <div class="legend">
+        <span><i style="background:linear-gradient(135deg,#ff7333,#b373ff)"></i>Live in game</span>
+        <span><i style="border:2px dashed #c9a227"></i>Idea</span>
+        <span><i style="background:repeating-linear-gradient(135deg,#8885 0 3px,transparent 3px 6px)"></i>Live pair spell could go here</span>
+        <span><i style="background:var(--open);border:1px solid var(--line)"></i>Open</span>
+      </div>
+    </div>
+  </div>
+
+  <h2 id="unplaced">Live pair spells to place (<span id="nUn"></span>)</h2>
+  <p class="sub">Each still answers both sides of its pair. Pick one side and the other side opens up for a new spell.</p>
+  <table class="stack"><thead><tr><th>Pair</th><th>Spell</th><th>Type</th><th>Goes to</th></tr></thead><tbody id="unBody"></tbody></table>
+
+  <h2>Pure (6)</h2>
+  <table class="stack"><thead><tr><th>Code</th><th>Spell</th><th>Type</th><th>What it does</th><th>Status</th></tr></thead><tbody id="pureBody"></tbody></table>
+
+  <h2>Ratio pairs (30)</h2>
+  <table class="stack"><thead><tr><th>Code</th><th>Spell</th><th>Type</th><th>What it does</th><th>Status</th></tr></thead><tbody id="ratioBody"></tbody></table>
+
+  <h2>Triples (20)</h2>
+  <table class="stack"><thead><tr><th>Code</th><th>Spell</th><th>Type</th><th>What it does</th><th>Status</th></tr></thead><tbody id="triBody"></tbody></table>
+
+  <h2>Mechanics already claimed</h2>
+  <p class="sub">New ideas get checked against this so two spells don't do the same job.</p>
+  <table class="stack"><thead><tr><th>Mechanic</th><th>Taken by</th></tr></thead><tbody id="mechBody"></tbody></table>
+
+  <h2>Open questions</h2>
+  <ul id="qs"></ul>
+</div>
+<script>
+{
+const E=[['F','Fire','#ff7333'],['W','Water','#4d9eff'],['G','Ground','#cc9e61'],['A','Air','#b3ffdb'],['L','Light','#ffe673'],['D','Dark','#b373ff']];
+const col=k=>E.find(e=>e[0]===k)[2];
+const nm=k=>E.find(e=>e[0]===k)[1];
+
+// Decided spells, keyed by code. Ratio codes are heavy element first (FFW), triples in F W G A L D order.
+const S={
+FFF:{n:'Fireball',t:'active attack',d:'Bolt that explodes where it hits',s:'live'},
+WWW:{n:'Tidal Wave',t:'active attack',d:'Wave that carries enemies away',s:'live'},
+GGG:{n:'Quake',t:'active attack',d:'Shockwave around you; slams down if airborne',s:'live'},
+AAA:{n:'Updraft',t:'active movement',d:'Wind throws you 9 m up',s:'live'},
+LLL:{n:'Sunlance',t:'active attack',d:'Instant beam that pierces a line',s:'live'},
+DDD:{n:'Black Hole',t:'active attack',d:'Orb pulls enemies in, then implodes',s:'live'},
+};
+
+// Live pair spells that still cover both sides. "to" is the chosen code once decided.
+const U=[
+['FW','Steam Jet','active movement',''],['FG','Meteor Dive','active movement',''],['FA','Blast Jump','active movement',''],
+['FL','Radiant Aura','passive attack',''],['FD','Kindled Souls','passive attack',''],['WG','Quagmire','active attack',''],
+['WA','Slipstream','passive movement',''],['WL','Mirage','passive movement',''],['WD','Undertow','active attack',''],
+['GA','Stone Spring','active movement',''],['GL','Crystal Sentry','active attack',''],['GD','Burrow','active movement',''],
+['AL','Flash Step','active movement',''],['AD','Void Tether','active movement',''],['LD','Eclipse Step','active movement',''],
+];
+
+const M=[
+['Projectile that explodes','Fireball'],['Instant piercing beam','Sunlance'],['Blast around you','Quake'],['Slam down from the air','Quake'],
+['Push enemies away','Tidal Wave'],['Pull enemies to a point','Black Hole (thrown orb), Undertow (placed zone)'],['Slow zone','Quagmire'],
+['Turret or summon','Crystal Sentry'],['Burn aura around you','Radiant Aura'],['On-kill effect','Kindled Souls'],['Straight-up launch','Updraft'],
+['Launch where you look','Blast Jump (burst), Steam Jet (sustained thrust)'],['Launch off a built object','Stone Spring'],['Leap to a target spot','Meteor Dive'],
+['Dash through enemies','Flash Step'],['Teleport to aim point','Eclipse Step'],['Travel underground','Burrow'],['Grapple','Void Tether'],
+['Slide buff (passive)','Slipstream'],['Blink buff and decoy (passive)','Mirage'],
+];
+
+const Q=['Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
+
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dots=code=>[...code].map(k=>`<span class="dot" style="background:${col(k)}"></span>`).join('');
+const pairOf=code=>{const u=[...new Set(code)];return E.map(e=>e[0]).filter(k=>u.includes(k)).join('')};
+const pendingPair=code=>code.length===3&&new Set(code).size===2?U.find(u=>u[0]===pairOf(code)&&!u[3]):null;
+const status=code=>S[code]?S[code].s:(pendingPair(code)?'place':'open');
+const label=code=>S[code]?S[code].n:(pendingPair(code)?pendingPair(code)[1]+'?':'');
+
+const cell=(code,extra='')=>`<a class="c ${status(code)}" style="--g1:${col(code[0])};--g:${code.length===3&&new Set(code).size===1?col(code[0]):`linear-gradient(135deg,${col(code[0])},${col(code[2])})`}" href="#r-${code}" title="${code}">${esc(label(code)||code)}${extra}</a>`;
+
+// Matrix
+let h='<div></div>'+E.map(e=>`<div class="h" style="background:${e[2]}">${e[0]}</div>`).join('');
+for(const r of E){h+=`<div class="h" style="background:${r[2]}">${r[0]}${r[0]}</div>`;for(const c of E){h+=cell(r[0]===c[0]?r[0]+r[0]+r[0]:r[0]+r[0]+c[0])}}
+document.getElementById('mx').innerHTML=h;
+
+const keys=E.map(e=>e[0]),tris=[],ratios=[];
+for(let i=0;i<6;i++)for(let j=i+1;j<6;j++)for(let k=j+1;k<6;k++)tris.push(keys[i]+keys[j]+keys[k]);
+for(let i=0;i<6;i++)for(let j=i+1;j<6;j++){ratios.push(keys[i]+keys[i]+keys[j],keys[i]+keys[j]+keys[j])}
+document.getElementById('tri').innerHTML=tris.map(t=>cell(t)).join('');
+
+const row=code=>{const s=S[code],p=pendingPair(code),st=status(code);
+ const stTxt={live:'live',idea:'idea',place:'pair spell?',open:'open'}[st];
+ return `<tr id="r-${code}"><td class="code">${dots(code)} ${code}</td><td>${s?esc(s.n):p?`<i>${esc(p[1])}?</i>`:''}</td><td>${s?esc(s.t):''}</td><td>${s?esc(s.d):''}</td><td><span class="st ${st}">${stTxt}</span></td></tr>`};
+document.getElementById('pureBody').innerHTML=keys.map(k=>row(k+k+k)).join('');
+document.getElementById('ratioBody').innerHTML=ratios.map(row).join('');
+document.getElementById('triBody').innerHTML=tris.map(row).join('');
+
+const un=U.filter(u=>!u[3]);
+document.getElementById('nUn').textContent=un.length;
+document.getElementById('unBody').innerHTML=U.map(u=>`<tr><td class="code">${dots(u[0])} ${nm(u[0][0])} + ${nm(u[0][1])}</td><td>${esc(u[1])}</td><td>${esc(u[2])}</td><td>${u[3]?esc(u[3]):`${u[0][0]+u[0]} or ${u[0]+u[0][1]}?`}</td></tr>`).join('');
+document.getElementById('mechBody').innerHTML=M.map(m=>`<tr><td>${esc(m[0])}</td><td>${esc(m[1])}</td></tr>`).join('');
+document.getElementById('qs').innerHTML=Q.map(q=>`<li>${esc(q)}</li>`).join('');
+
+const all=[...keys.map(k=>k+k+k),...ratios,...tris];
+const n=st=>all.filter(c=>status(c)===st).length;
+const filled=n('live')+n('idea');
+document.getElementById('count').innerHTML=[[`${filled} / 56`,'have a spell'],[n('live'),'live'],[n('idea'),'ideas'],[56-filled,'open'],[un.length,'pair spells to place']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+
+addEventListener('click',e=>{const a=e.target.closest('a.c');if(!a)return;const t=document.querySelector(a.getAttribute('href'));if(t){t.classList.add('flash');setTimeout(()=>t.classList.remove('flash'),1500)}});
+}
+</script>
+</body>
+</html>
