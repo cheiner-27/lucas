@@ -112,7 +112,7 @@ FFL:{n:'Radiant Aura',t:'passive movement',d:'Reworked: faster walk, sprint, sli
 GGD:{n:'Rolling Boulder',t:'active movement',d:'Encased in a boulder you roll straight ahead; enemies you hit take damage and knockback, and cannot hurt you',s:'idea'},
 FAD:{n:'Firestorm',t:'active attack',d:'Aura that damages all enemies around you for a while; more damage the faster you move',s:'idea'},
 GLD:{n:'Recall Tower',t:'active movement',d:'Place a tower that lasts a while; cast again to teleport to it keeping momentum, which destroys it',s:'idea'},
-GAD:{n:'Poison Cloud',t:'active attack',d:'Release a poison cloud: nearby enemies take damage over time',s:'idea'},
+GAD:{n:'Poison Cloud',t:'active attack',d:'Instant: every enemy within range of you when you cast starts taking damage over time (no physical cloud)',s:'idea'},
 AAW:{n:'Blizzard',t:'active attack',d:'Target an area: freezes and damages enemies in it for a while',s:'idea'},
 };
 
@@ -134,7 +134,7 @@ const M=[
 ['Delayed strike at a target point','Meteor (idea)'],['Periodic pulse around you that pushes (passive)','Tornado (idea)'],['Chain hit that bounces between enemies','Lightning Bolt (idea)'],['Healing / life steal (passive)','Life Drain (idea)'],['Freeze zone with damage','Blizzard (idea)'],['Speed buff (passive)','Radiant Aura (walk, sprint, slide, wall run; idea), Slipstream (slides only)'],['Slide buff (passive)','Slipstream'],['Blink buff and decoy (passive)','Mirage'],
 ];
 
-const Q=['Damage around you is getting crowded: Quake (blast), Firestorm (active aura), Life Drain (passive aura), Poison Cloud. Does the cloud stay where you release it, so it is a zone rather than an aura?','Radiant Aura (speed) vs Slipstream: both make slides faster. Fine, or move slides out of one of them?','Blizzard vs Quagmire: both are aimed zones that hold enemies in place. Quagmire now has to take GGW. Keep both, or rework one?','Meteor (FFG) vs Meteor Dive: Meteor Dive now has to take FGG or be cut. If it stays, one of the two names should change.','Tornado and Blizzard are Air spells that do not move you. Fine to drop the "Air is the movement element" rule?','Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
+const Q=['Poison Cloud vs Quake: both hit everything around you at the moment you cast. Quake is one big hit with knockback; Poison Cloud is no knockback and damage over time. Enough of a difference?','Radiant Aura (speed) vs Slipstream: both make slides faster. Fine, or move slides out of one of them?','Blizzard vs Quagmire: both are aimed zones that hold enemies in place. Quagmire now has to take GGW. Keep both, or rework one?','Meteor (FFG) vs Meteor Dive: Meteor Dive now has to take FGG or be cut. If it stays, one of the two names should change.','Tornado and Blizzard are Air spells that do not move you. Fine to drop the "Air is the movement element" rule?','Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
 
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dots=code=>[...code].map(k=>`<span class="dot" style="background:${col(k)}"></span>`).join('');
