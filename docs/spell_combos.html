@@ -35,7 +35,7 @@ h1{font-size:clamp(26px,6vw,40px)}h2{font-size:22px;margin-top:32px}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute);margin:10px 0 0}
 .legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px}
 .tri{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
-.tri .c{aspect-ratio:auto;min-height:48px}
+.tri .c{aspect-ratio:auto;min-height:48px}.c small{display:block;font-size:10px;opacity:.75;margin-top:2px;font-weight:600}
 .note{font-size:13px;color:var(--mute);margin-top:8px}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden;font-size:15px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -113,6 +113,9 @@ GGD:{n:'Rolling Boulder',t:'active movement',d:'Encased in a boulder you roll st
 FAD:{n:'Firestorm',t:'active attack',d:'Aura that damages all enemies around you for a while; more damage the faster you move',s:'idea'},
 GLD:{n:'Recall Tower',t:'active movement',d:'Place a tower that lasts a while; cast again to teleport to it keeping momentum, which destroys it',s:'idea'},
 GAD:{n:'Poison Cloud',t:'active attack',d:'Instant: every enemy within range of you when you cast starts taking damage over time (no physical cloud)',s:'idea'},
+LLG:{n:'Mirror Burst',t:'active attack',d:'(Name WIP) A rectangle appears in front of you; after a short delay it bursts from both sides, pushing you and enemies back and damaging enemies',s:'idea'},
+WWA:{n:'Body Surf',t:'passive movement',d:'Greatly reduced friction while sliding',s:'idea'},
+WWD:{n:'From the Depths',t:'active attack',d:'After a short delay a leviathan rises from the ground and eats the enemies in the area; you get a slight speed boost',s:'idea'},
 AAW:{n:'Blizzard',t:'active attack',d:'Target an area: freezes and damages enemies in it for a while',s:'idea'},
 };
 
@@ -131,10 +134,10 @@ const M=[
 ['Turret or summon','Crystal Sentry'],['Damage aura around you','Life Drain (passive, drains + heals; idea), Firestorm (active, scales with speed; idea)'],['On-kill effect','Kindled Souls'],['Straight-up launch','Updraft'],
 ['Launch where you look','Blast Jump (burst), Steam Jet (sustained thrust)'],['Launch off a built object','Stone Spring'],['Leap to a target spot','Meteor Dive'],
 ['Dash through enemies','Flash Step (instant)'],['Roll or ram through enemies','Rolling Boulder (sustained; idea)'],['Teleport to aim point','Eclipse Step'],['Poison / damage over time that sticks to enemies','Poison Cloud (idea)'],['Teleport back to a placed marker','Recall Tower (idea)'],['Travel underground','Burrow'],['Grapple','Void Tether'],
-['Delayed strike at a target point','Meteor (idea)'],['Periodic pulse around you that pushes (passive)','Tornado (idea)'],['Chain hit that bounces between enemies','Lightning Bolt (idea)'],['Healing / life steal (passive)','Life Drain (idea)'],['Freeze zone with damage','Blizzard (idea)'],['Speed buff (passive)','Radiant Aura (walk, sprint, slide, wall run; idea), Slipstream (slides only)'],['Slide buff (passive)','Slipstream'],['Blink buff and decoy (passive)','Mirage'],
+['Delayed strike at a target point','Meteor (idea), From the Depths (eats enemies, speed boost; idea)'],['Delayed two-sided burst that knocks you back too','Mirror Burst (idea)'],['Periodic pulse around you that pushes (passive)','Tornado (idea)'],['Chain hit that bounces between enemies','Lightning Bolt (idea)'],['Healing / life steal (passive)','Life Drain (idea)'],['Freeze zone with damage','Blizzard (idea)'],['Speed buff (passive)','Radiant Aura (walk, sprint, slide, wall run; idea), Slipstream (slides only)'],['Slide buff (passive)','Slipstream (no speed loss, knocks enemies aside), Body Surf (low friction; idea)'],['Blink buff and decoy (passive)','Mirage'],
 ];
 
-const Q=['Poison Cloud vs Quake: both hit everything around you at the moment you cast. Quake is one big hit with knockback; Poison Cloud is no knockback and damage over time. Enough of a difference?','Radiant Aura (speed) vs Slipstream: both make slides faster. Fine, or move slides out of one of them?','Blizzard vs Quagmire: both are aimed zones that hold enemies in place. Quagmire now has to take GGW. Keep both, or rework one?','Meteor (FFG) vs Meteor Dive: Meteor Dive now has to take FGG or be cut. If it stays, one of the two names should change.','Tornado and Blizzard are Air spells that do not move you. Fine to drop the "Air is the movement element" rule?','Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
+const Q=['Body Surf (WWA) is almost Slipstream, and Water + Air now has both sides taken (Blizzard at AAW). Should Body Surf replace Slipstream, or should Slipstream be cut?','Undertow has nowhere to go: Water + Dark now has Life Drain (DDW) and From the Depths (WWD). Cut it, or move its pull into a triple?','From the Depths vs Meteor: both are a delayed hit on an area. What sets them apart: does it need a target, and does eating mean instant kill?','Poison Cloud vs Quake: both hit everything around you at the moment you cast. Quake is one big hit with knockback; Poison Cloud is no knockback and damage over time. Enough of a difference?','Radiant Aura (speed) vs Slipstream: both make slides faster. Fine, or move slides out of one of them?','Blizzard vs Quagmire: both are aimed zones that hold enemies in place. Quagmire now has to take GGW. Keep both, or rework one?','Meteor (FFG) vs Meteor Dive: Meteor Dive now has to take FGG or be cut. If it stays, one of the two names should change.','Tornado and Blizzard are Air spells that do not move you. Fine to drop the "Air is the movement element" rule?','Should triples be stronger "ultimates" with longer cooldowns, or ordinary spells?','Once all 56 are set: re-check that every 4-element kit (20 spells each) still gets enough active movement and attacks.'];
 
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dots=code=>[...code].map(k=>`<span class="dot" style="background:${col(k)}"></span>`).join('');
@@ -143,7 +146,7 @@ const pendingPair=code=>code.length===3&&new Set(code).size===2?U.find(u=>u[0]==
 const status=code=>S[code]?S[code].s:(pendingPair(code)?'place':'open');
 const label=code=>S[code]?S[code].n:(pendingPair(code)?pendingPair(code)[1]+'?':'');
 
-const cell=(code,extra='')=>`<a class="c ${status(code)}" style="--g1:${col(code[0])};--g:${code.length===3&&new Set(code).size===1?col(code[0]):`linear-gradient(135deg,${col(code[0])},${col(code[2])})`}" href="#r-${code}" title="${code}">${esc(label(code)||code)}${extra}</a>`;
+const cell=(code,extra='')=>`<a class="c ${status(code)}" style="--g1:${col(code[0])};--g:${code.length===3&&new Set(code).size===1?col(code[0]):`linear-gradient(135deg,${col(code[0])},${col(code[2])})`}" href="#r-${code}" title="${code}"><span>${esc(label(code)||code)}${extra}</span></a>`;
 
 // Matrix
 let h='<div></div>'+E.map(e=>`<div class="h" style="background:${e[2]}">${e[0]}</div>`).join('');
@@ -153,7 +156,7 @@ document.getElementById('mx').innerHTML=h;
 const keys=E.map(e=>e[0]),tris=[],ratios=[];
 for(let i=0;i<6;i++)for(let j=i+1;j<6;j++)for(let k=j+1;k<6;k++)tris.push(keys[i]+keys[j]+keys[k]);
 for(let i=0;i<6;i++)for(let j=i+1;j<6;j++){ratios.push(keys[i]+keys[i]+keys[j],keys[j]+keys[j]+keys[i])}
-document.getElementById('tri').innerHTML=tris.map(t=>cell(t)).join('');
+document.getElementById('tri').innerHTML=tris.map(t=>cell(t,S[t]?`<small>${t}</small>`:'')).join('');
 
 const row=code=>{const s=S[code],p=pendingPair(code),st=status(code);
  const stTxt={live:'live',idea:'idea',place:'pair spell?',open:'open'}[st];
