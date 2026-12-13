@@ -2,7 +2,7 @@
 
 A wizard bullet heaven with slick movement: a first-person roguelite where you buildcraft spells across five schools of magic and clear screens full of enemies, moving like Mirror's Edge.
 
-This repository currently holds the **movement prototype**: a surf map in the sky, with a hub of practice pieces and four stages of surf ramps, angled walls and drops timed as one run, built around surfing, sprinting, sliding, wall running, double jumping, blinking and mantling. On top of it sit **spell crafting prototypes** (three ways to type a spell and three ways to keep them), and a proposed spell list for review whose 21 spells all work, from a grapple and a teleport to whirlpools, turrets and chain explosions ([docs/SPELLS.md](docs/SPELLS.md)). A **combat run** is a first cut of the core loop: three stages on one health bar, surviving 60 seconds in an arena, racing down a spiral hallway, then killing 120 enemies, with enemies that jump, climb and drop to reach you ([docs/SWARM.md](docs/SWARM.md)). It is made in **Godot 4.7** (why: [docs/ENGINE.md](docs/ENGINE.md)) and also runs on Godot 4.5.
+This repository currently holds the **movement prototype**: a surf map in the sky, with a hub of practice pieces and four stages of surf ramps, angled walls and drops timed as one run, built around surfing, sprinting, sliding, wall running, double jumping, blinking and mantling. On top of it sit **spell crafting prototypes** (three ways to type a spell and three ways to keep them), and a list of 56 spells, one for every three-element code, that all work: from a grapple and a teleport to leviathans, lava walls and homing missiles ([docs/SPELLS.md](docs/SPELLS.md)). A **combat run** is a first cut of the core loop: three stages on one health bar, surviving 60 seconds in an arena, racing down a spiral hallway, then killing 120 enemies, with enemies that jump, climb and drop to reach you ([docs/SWARM.md](docs/SWARM.md)). It is made in **Godot 4.7** (why: [docs/ENGINE.md](docs/ENGINE.md)) and also runs on Godot 4.5.
 
 ## Play it
 
@@ -18,7 +18,7 @@ Controls, every move, tuning and tests: [docs/MOVEMENT.md](docs/MOVEMENT.md). Sp
 
 ```sh
 godot --headless --path game --import                                       # once per fresh clone (the editor does this for you)
-godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 83 movement, spell, swarm and run tests
+godot --headless --path game --fixed-fps 120 res://tests/test_runner.tscn   # 117 movement, spell, swarm and run tests
 godot --headless --path game --fixed-fps 120 res://tests/swarm_bench.tscn   # what 100 to 2000 enemies cost
 ```
 

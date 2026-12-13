@@ -20,6 +20,24 @@ extends Node3D
 
 signal enemy_died(at: Vector3)
 signal touched_player
+## An enemy with a Parasite in it died while it fed.
+signal parasite_burst(at: Vector3)
+## An enemy that reached the target was knocked away instead (Diamond Skin).
+signal repelled(at: Vector3)
+
+## Damage over time, one slot of each kind per enemy (see add_dot).
+enum Dot { POISON, BURN, PARASITE }
+const DOT_KINDS := 3
+## Tints that show what a spell did to an enemy.
+const LOOK_COLORS: Array[Color] = [
+	Color(0.6, 0.36, 0.9), # normal (BODY_COLOR)
+	Color(0.75, 0.92, 1.0), # stunned or frozen
+	Color(0.95, 0.85, 0.35), # fleeing
+	Color(0.18, 0.15, 0.12), # oiled
+	Color(0.45, 0.85, 0.3), # poisoned
+	Color(1.0, 0.45, 0.15), # burning
+	Color(0.35, 0.75, 0.55), # parasite
+]
 
 ## Hard cap on live enemies; it also sizes the spatial hash keys.
 const CAPACITY := 4096
@@ -88,6 +106,20 @@ var _cos := PackedFloat32Array()
 var _sin := PackedFloat32Array()
 ## Seconds of climbing left (0 when not climbing).
 var _climb := PackedFloat32Array()
+## Seconds left stunned or frozen (no moving, no touching), running away
+## from the target, and oiled.
+var _stun := PackedFloat32Array()
+var _flee := PackedFloat32Array()
+var _oil := PackedFloat32Array()
+## Damage over time: DOT_KINDS slots per enemy, damage per second and
+## seconds left.
+var _dot_dps := PackedFloat32Array()
+var _dot_left := PackedFloat32Array()
+## Crush: 1 while held up in the air, at _held_y.
+var _lifted := PackedByteArray()
+var _held_y := PackedFloat32Array()
+## Which LOOK_COLORS entry each enemy is drawn with.
+var _look := PackedByteArray()
 var _slice := 0
 var _groups := 4
 
@@ -123,6 +155,26 @@ var _hash_dirty := true
 
 var _spawn_acc := 0.0
 var _decoy_left := 0.0
+## Void Form: while above 0, enemies wander instead of chasing.
+var _wander_left := 0.0
+## Statuses (stun, flee, oil, damage over time) can be running until this
+## time; after it the per-enemy status pass is skipped.
+var _status_until := 0.0
+## Physics seconds since the swarm started, for statuses.
+var _clock := 0.0
+## Walls placed by spells (Obsidian Wall), eight floats each: x, z, axis x,
+## axis z (along the wall), half length, half thickness, top y, seconds left.
+var _blockers := PackedFloat32Array()
+var _blocker_count := 0
+
+## Set while a Fire spell deals damage: an oiled enemy's first Fire hit is
+## multiplied by oil_bonus and washes the oil off.
+var fire := false
+var oil_bonus := 2.5
+## Diamond Skin: above 0, an enemy reaching the target is knocked away this
+## fast and takes repel_damage instead of touching it.
+var repel_speed := 0.0
+var repel_damage := 0.0
 ## Slow zones (Quagmire), five floats each: x, z, radius², speed factor,
 ## seconds left.
 var _slow := PackedFloat32Array()
@@ -150,6 +202,14 @@ func _init() -> void:
 	_cos.resize(CAPACITY)
 	_sin.resize(CAPACITY)
 	_climb.resize(CAPACITY)
+	_stun.resize(CAPACITY)
+	_flee.resize(CAPACITY)
+	_oil.resize(CAPACITY)
+	_dot_dps.resize(CAPACITY * DOT_KINDS)
+	_dot_left.resize(CAPACITY * DOT_KINDS)
+	_lifted.resize(CAPACITY)
+	_held_y.resize(CAPACITY)
+	_look.resize(CAPACITY)
 	_puff_pos.resize(PUFFS)
 	_puff_age.resize(PUFFS)
 	_puff_age.fill(99.0)
@@ -236,7 +296,10 @@ func _physics_process(delta: float) -> void:
 	_decoy_left = maxf(_decoy_left - delta, 0.0)
 	if _decoy_left <= 0.0 or not is_instance_valid(decoy):
 		decoy = null
+	_wander_left = maxf(_wander_left - delta, 0.0)
 	_tick_slow_zones(delta)
+	_tick_blockers(delta)
+	_tick_status(delta)
 	_step_flow(delta)
 	_spawn(delta)
 	_groups = maxi(1, roundi(Engine.physics_ticks_per_second / settings.sim_rate))
@@ -313,6 +376,14 @@ func _place(at: Vector3) -> void:
 	_climb[i] = 0.0
 	_cos[i] = 1.0
 	_sin[i] = 0.0
+	_stun[i] = 0.0
+	_flee[i] = 0.0
+	_oil[i] = 0.0
+	for k in DOT_KINDS:
+		_dot_dps[i * DOT_KINDS + k] = 0.0
+		_dot_left[i * DOT_KINDS + k] = 0.0
+	_lifted[i] = 0
+	_look[i] = 0
 	_hash_dirty = true
 
 
@@ -437,8 +508,11 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 	for i in range(first, count, groups):
 		var p := _pos[i]
 		_prev[i] = p
+		if _lifted[i] == 1:
+			_hold(i, p, dt)
+			continue
 		var f := _floor_under(p.x, p.y, p.z)
-		var want := _want(p, f, goal)
+		var want := _intent(i, p, f, goal, tp)
 		var sep := _separation(p, spacing, ox, oz)
 		var np := _advance(i, p, f, want, sep, dt)
 		if np.y < kill_y or np.y > cull_y:
@@ -447,9 +521,11 @@ func _move_group(first: int, groups: int, dt: float) -> void:
 		_pos[i] = np
 		_face(i, goal.x - np.x, goal.z - np.z)
 		_flash[i] = maxf(_flash[i] - dt * 6.0, 0.0)
-		_check_touch(i, np, tp, can_touch, dt)
+		_check_touch(i, np, tp, can_touch and _stun[i] <= 0.0 and _flee[i] <= 0.0, dt)
 	for k in range(fallen.size() - 1, -1, -1):
 		_remove(fallen[k], false)
+	if repel_speed > 0.0:
+		reap() # enemies Diamond Skin killed
 	var used := Time.get_ticks_usec() - t0
 	sim_ms = lerpf(sim_ms, used / 1000.0, 0.05)
 	_count_stat("sim", used)
@@ -469,6 +545,29 @@ func _floor_under(x: float, y: float, z: float) -> int:
 			break
 		found = base + k
 	return found
+
+
+## Which way enemy i wants to go: nowhere while stunned (and it stops dead),
+## straight away from the target (at tp) while fleeing, a wandering way of
+## its own during Void Form, else toward the goal (see _want).
+func _intent(i: int, p: Vector3, f: int, goal: Vector3, tp: Vector3) -> Vector3:
+	if _stun[i] > 0.0:
+		_vel[i] = Vector3(0.0, _vel[i].y, 0.0)
+		return Vector3.ZERO
+	if _flee[i] > 0.0:
+		var away := Vector2(p.x - tp.x, p.z - tp.z).normalized()
+		return Vector3(away.x, away.y, 0.0)
+	if _wander_left > 0.0:
+		var a := float(i) * 2.39996 + sin(_time * 0.6 + float(i) * 1.3) * 2.0
+		return Vector3(cos(a), sin(a), 0.0)
+	return _want(p, f, goal)
+
+
+## Crush: a lifted enemy rises to its hold height and hangs there.
+func _hold(i: int, p: Vector3, dt: float) -> void:
+	_pos[i] = Vector3(p.x, move_toward(p.y, _held_y[i], 14.0 * dt), p.z)
+	_vel[i] = Vector3.ZERO
+	_climb[i] = 0.0
 
 
 ## Which way an enemy at p, above floor f, wants to go, as (x, z, up):
@@ -585,6 +684,8 @@ func _enter_y(x: float, z: float, y: float, grounded: bool) -> Vector2:
 	var fy := _floor_y[f]
 	if _ceil_y[f] < maxf(y, fy) + SwarmNav.BODY:
 		return Vector2(y, -1.0)
+	if _blocker_count > 0 and _blocked(x, z, maxf(y, fy)):
+		return Vector2(y, -1.0)
 	if fy > y or (grounded and fy >= y - STEP_DOWN):
 		return Vector2(fy, 4.0)
 	return Vector2(y, 0.0)
@@ -642,10 +743,21 @@ func _check_touch(i: int, p: Vector3, tp: Vector3, can_touch: bool, dt: float) -
 	var tx := tp.x - p.x
 	var tz := tp.z - p.z
 	if can_touch and touch <= 0.0 and tx * tx + tz * tz < _contact_sq and absf(p.y - tp.y) < 1.6:
-		touch = 1.0
-		touches += 1
-		touched_player.emit()
+		if repel_speed > 0.0:
+			_repel(i, -tx, -tz)
+		else:
+			touch = 1.0
+			touches += 1
+			touched_player.emit()
 	_touch[i] = touch
+
+
+## Diamond Skin: knock enemy i away along (dx, dz) and hurt it. Deaths are
+## removed after the group's move (reap), so indices stay put meanwhile.
+func _repel(i: int, dx: float, dz: float) -> void:
+	_knock(i, dx, dz, sqrt(dx * dx + dz * dz), repel_speed, 3.0)
+	_hurt(i, repel_damage)
+	repelled.emit(_pos[i])
 
 
 ## True unless the target says it can't be touched (a burrowing wizard).
@@ -766,7 +878,7 @@ func damage_sphere(center: Vector3, radius: float, amount: float, knockback := 0
 			continue
 		hits += 1
 		var d := sqrt(d2)
-		_hit(i, amount * (1.0 - 0.5 * d / radius))
+		_hurt(i, amount * (1.0 - 0.5 * d / radius))
 		if knockback > 0.0 or lift > 0.0:
 			_knock(i, dx, dz, d, knockback, lift)
 		if _hp[i] <= 0.0:
@@ -811,7 +923,7 @@ func damage_segment(a: Vector3, b: Vector3, width: float, amount: float) -> int:
 		if p.distance_squared_to(a + ab * t) > w2:
 			continue
 		hits += 1
-		_hit(i, amount)
+		_hurt(i, amount)
 		if _hp[i] <= 0.0:
 			dead.append(i)
 	_remove_all(dead)
@@ -839,8 +951,7 @@ func pull(center: Vector3, radius: float, speed: float, dps: float, delta: float
 			_pos[i] = Vector3(nx, p.y, nz)
 			_prev[i] = _pos[i]
 		if d2 < core2 and dps > 0.0:
-			_hp[i] -= dps * delta
-			_flash[i] = maxf(_flash[i], 0.4)
+			_hurt(i, dps * delta, 0.4)
 			if _hp[i] <= 0.0:
 				dead.append(i)
 	_hash_dirty = true
@@ -876,8 +987,7 @@ func burn(center: Vector3, radius: float, dps: float, delta: float) -> int:
 				if dx * dx + dz * dz + dy * dy > r2:
 					continue
 				hits += 1
-				_hp[i] -= amount
-				_flash[i] = maxf(_flash[i], 0.35)
+				_hurt(i, amount, 0.35)
 				if _hp[i] <= 0.0:
 					dead.append(i)
 	_remove_all(dead)
@@ -906,8 +1016,7 @@ func sweep(front: Vector3, dir: Vector3, half_width: float, depth: float, push_s
 			_prev[i] = _pos[i]
 		_vel[i] = Vector3(dir.x * push_speed, lift, dir.z * push_speed)
 		_climb[i] = 0.0
-		_hp[i] -= amount
-		_flash[i] = maxf(_flash[i], 0.35)
+		_hurt(i, amount, 0.35)
 		if _hp[i] <= 0.0:
 			dead.append(i)
 	_hash_dirty = true
@@ -950,9 +1059,14 @@ func hit_test(point: Vector3, radius: float) -> bool:
 	return false
 
 
-func _hit(i: int, amount: float) -> void:
+## Take `amount` off enemy i's health and flash it. Fire damage (see `fire`)
+## on an oiled enemy is multiplied by oil_bonus and washes the oil off.
+func _hurt(i: int, amount: float, flash := 1.0) -> void:
+	if fire and _oil[i] > 0.0:
+		amount *= oil_bonus
+		_oil[i] = 0.0
 	_hp[i] -= amount
-	_flash[i] = 1.0
+	_flash[i] = maxf(_flash[i], flash)
 
 
 ## Remove the listed enemies. Removing swaps the last enemy into the gap, so
@@ -971,6 +1085,7 @@ func _remove_all(dead: PackedInt32Array) -> void:
 
 func _remove(i: int, died: bool) -> void:
 	var at := _pos[i]
+	var had_parasite := _dot_left[i * DOT_KINDS + Dot.PARASITE] > 0.0
 	var j := count - 1
 	_pos[i] = _pos[j]
 	_prev[i] = _prev[j]
@@ -981,12 +1096,309 @@ func _remove(i: int, died: bool) -> void:
 	_cos[i] = _cos[j]
 	_sin[i] = _sin[j]
 	_climb[i] = _climb[j]
+	_move_status(i, j)
 	count = j
 	_hash_dirty = true
 	if died:
 		kills += 1
 		_puff(at)
 		enemy_died.emit(at)
+		if had_parasite:
+			parasite_burst.emit(at)
+
+
+## Copy enemy j's spell statuses into slot i.
+func _move_status(i: int, j: int) -> void:
+	_stun[i] = _stun[j]
+	_flee[i] = _flee[j]
+	_oil[i] = _oil[j]
+	_lifted[i] = _lifted[j]
+	_held_y[i] = _held_y[j]
+	_look[i] = _look[j]
+	for k in DOT_KINDS:
+		_dot_dps[i * DOT_KINDS + k] = _dot_dps[j * DOT_KINDS + k]
+		_dot_left[i * DOT_KINDS + k] = _dot_left[j * DOT_KINDS + k]
+
+
+# --- Statuses and queries for spells -----------------------------------------------
+#
+# Spells that do more than damage find enemies with the query_ functions,
+# change them by index (hurt, knock, stun, flee, add_dot, oil, lift), then
+# call reap() to remove the dead. Indices hold until something is removed.
+
+## Every enemy within `radius` of `center` (bodies 0.6 m up, height counting
+## half, as damage_sphere does).
+func query_sphere(center: Vector3, radius: float) -> PackedInt32Array:
+	if _hash_dirty:
+		_build_hash()
+	var out := PackedInt32Array()
+	var r2 := radius * radius
+	for i in _indices_near(center, radius):
+		var p := _pos[i]
+		var dx := p.x - center.x
+		var dz := p.z - center.z
+		var dy := (p.y + 0.6 - center.y) * 0.5
+		if dx * dx + dz * dz + dy * dy <= r2:
+			out.append(i)
+	return out
+
+
+## Every enemy in a flat cone from `origin` along `dir` (only its heading
+## counts), out to `reach`, within `half_angle` degrees of its middle and
+## 3 m above or below.
+func query_cone(origin: Vector3, dir: Vector3, reach: float, half_angle: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var flat := Vector2(dir.x, dir.z).normalized()
+	var min_cos := cos(deg_to_rad(half_angle))
+	for i in query_sphere(origin, reach + 3.0):
+		var p := _pos[i]
+		var d := Vector2(p.x - origin.x, p.z - origin.z)
+		var dist := d.length()
+		if dist > reach or absf(p.y + 0.6 - origin.y) > 3.0:
+			continue
+		if dist < 0.6 or d.dot(flat) >= min_cos * dist:
+			out.append(i)
+	return out
+
+
+## Every enemy within `width` of the segment from `a` to `b`.
+func query_segment(a: Vector3, b: Vector3, width: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var ab := b - a
+	var len_sq := maxf(ab.length_squared(), 0.0001)
+	var w2 := width * width
+	for i in count:
+		var p := _pos[i] + Vector3.UP * 0.6
+		var t := clampf((p - a).dot(ab) / len_sq, 0.0, 1.0)
+		if p.distance_squared_to(a + ab * t) <= w2:
+			out.append(i)
+	return out
+
+
+## The enemy whose body is closest to `point` within `radius`, skipping
+## `skip`, or -1.
+func nearest_index(point: Vector3, radius: float, skip := PackedInt32Array()) -> int:
+	var best := radius * radius
+	var found := -1
+	for i in count:
+		var d2 := (_pos[i] + Vector3.UP * 0.6).distance_squared_to(point)
+		if d2 < best and not skip.has(i):
+			best = d2
+			found = i
+	return found
+
+
+## Where enemy i's body is (0.6 m above its feet).
+func body_of(i: int) -> Vector3:
+	return _pos[i] + Vector3.UP * 0.6
+
+
+func hurt(i: int, amount: float) -> void:
+	_hurt(i, amount)
+
+
+## Throw enemy i at velocity (x, up, z).
+func knock(i: int, velocity: Vector3) -> void:
+	_vel[i] = velocity
+	_climb[i] = 0.0
+
+
+## Move enemy i to `to` (same height) if it can stand there.
+func shove(i: int, to: Vector3) -> void:
+	var p := _pos[i]
+	if nav.enter(nav.cell_of(to.x, to.z), p.y) != -1:
+		_pos[i] = Vector3(to.x, p.y, to.z)
+		_prev[i] = _pos[i]
+		_hash_dirty = true
+
+
+## Stunned or frozen for `seconds`: it stops dead and can't touch you.
+func stun(i: int, seconds: float) -> void:
+	_stun[i] = maxf(_stun[i], seconds)
+	_note_status(seconds)
+
+
+## Runs straight away from the target for `seconds`, and can't touch it.
+func flee(i: int, seconds: float) -> void:
+	_flee[i] = maxf(_flee[i], seconds)
+	_note_status(seconds)
+
+
+## Oiled for `seconds` (see `fire`).
+func oil(i: int, seconds: float) -> void:
+	_oil[i] = maxf(_oil[i], seconds)
+	_note_status(seconds)
+
+
+func is_oiled(i: int) -> bool:
+	return _oil[i] > 0.0
+
+
+func is_stunned(i: int) -> bool:
+	return _stun[i] > 0.0
+
+
+func is_fleeing(i: int) -> bool:
+	return _flee[i] > 0.0
+
+
+## Damage over time: `dps` for `seconds`, in the slot of its kind (Dot). A
+## new one of the same kind replaces the old. Burns are Fire damage.
+func add_dot(i: int, kind: Dot, dps: float, seconds: float) -> void:
+	_dot_dps[i * DOT_KINDS + kind] = dps
+	_dot_left[i * DOT_KINDS + kind] = seconds
+	_note_status(seconds)
+
+
+func dot_left(i: int, kind: Dot) -> float:
+	return _dot_left[i * DOT_KINDS + kind]
+
+
+## Crush: hold enemy i `height` above where it is now.
+func lift(i: int, height: float) -> void:
+	_lifted[i] = 1
+	_held_y[i] = _pos[i].y + height
+	_vel[i] = Vector3.ZERO
+
+
+func lifted_count() -> int:
+	var n := 0
+	for i in count:
+		n += _lifted[i]
+	return n
+
+
+## Crush: drop every lifted enemy straight onto the floor under it. Returns
+## where each one landed.
+func smash() -> PackedVector3Array:
+	var landed := PackedVector3Array()
+	for i in count:
+		if _lifted[i] == 0:
+			continue
+		_lifted[i] = 0
+		var p := _pos[i]
+		var f := _floor_under(p.x, p.y, p.z)
+		var y := _floor_y[f] if f >= 0 else p.y
+		_pos[i] = Vector3(p.x, y, p.z)
+		_prev[i] = _pos[i]
+		landed.append(_pos[i])
+	_hash_dirty = true
+	return landed
+
+
+## Void Form: enemies wander about instead of chasing for `seconds`.
+func wander(seconds: float) -> void:
+	_wander_left = maxf(_wander_left, seconds)
+
+
+func is_wandering() -> bool:
+	return _wander_left > 0.0
+
+
+## Throw every enemy standing within `radius` of `center` up at `speed`
+## (Geyser). Returns how many.
+func launch_up(center: Vector3, radius: float, speed: float) -> int:
+	var n := 0
+	for i in query_sphere(center, radius):
+		var p := _pos[i]
+		var f := _floor_under(p.x, p.y, p.z)
+		if f >= 0 and p.y <= _floor_y[f] + 0.15 and _vel[i].y <= 0.0:
+			_vel[i] = Vector3(_vel[i].x, speed, _vel[i].z)
+			_climb[i] = 0.0
+			n += 1
+	return n
+
+
+## Remove every enemy at or below zero health. Returns how many.
+func reap() -> int:
+	var dead := PackedInt32Array()
+	for i in count:
+		if _hp[i] <= 0.0:
+			dead.append(i)
+	_remove_all(dead)
+	return dead.size()
+
+
+## A wall enemies can't walk through: from `a` to `b` on the ground, `thick`
+## meters thick and `height` tall, for `seconds` (Obsidian Wall).
+func add_blocker(a: Vector3, b: Vector3, thick: float, height: float, seconds: float) -> void:
+	var mid := (a + b) * 0.5
+	var along := Vector2(b.x - a.x, b.z - a.z)
+	var half_len := along.length() * 0.5
+	along = along.normalized()
+	_blockers.append_array(PackedFloat32Array([mid.x, mid.z, along.x, along.y,
+		half_len + RADIUS, thick * 0.5 + RADIUS, mid.y + height, seconds]))
+	_blocker_count += 1
+
+
+func blocker_count() -> int:
+	return _blocker_count
+
+
+func _tick_blockers(delta: float) -> void:
+	for k in range(_blocker_count - 1, -1, -1):
+		_blockers[k * 8 + 7] -= delta
+		if _blockers[k * 8 + 7] <= 0.0:
+			for n in 8:
+				_blockers.remove_at(k * 8)
+			_blocker_count -= 1
+
+
+## True if a body standing at (x, y, z) would be inside a blocker.
+func _blocked(x: float, z: float, y: float) -> bool:
+	for k in _blocker_count:
+		var o := k * 8
+		var dx := x - _blockers[o]
+		var dz := z - _blockers[o + 1]
+		var along := dx * _blockers[o + 2] + dz * _blockers[o + 3]
+		var across := -dx * _blockers[o + 3] + dz * _blockers[o + 2]
+		if absf(along) < _blockers[o + 4] and absf(across) < _blockers[o + 5] and y < _blockers[o + 6]:
+			return true
+	return false
+
+
+func _note_status(seconds: float) -> void:
+	_status_until = maxf(_status_until, _clock + seconds)
+
+
+## Count down stuns, flees, oil and damage over time, and deal the damage.
+## Skipped while nothing is running.
+func _tick_status(delta: float) -> void:
+	_clock += delta
+	if _clock > _status_until + delta:
+		return
+	for i in count:
+		_stun[i] = maxf(_stun[i] - delta, 0.0)
+		_flee[i] = maxf(_flee[i] - delta, 0.0)
+		_oil[i] = maxf(_oil[i] - delta, 0.0)
+		_tick_dots(i, delta)
+		_look[i] = _look_of(i)
+	reap()
+
+
+func _tick_dots(i: int, delta: float) -> void:
+	for k in DOT_KINDS:
+		var o := i * DOT_KINDS + k
+		if _dot_left[o] <= 0.0:
+			continue
+		_dot_left[o] = maxf(_dot_left[o] - delta, 0.0)
+		fire = k == Dot.BURN
+		_hurt(i, _dot_dps[o] * delta, 0.3)
+		fire = false
+
+
+func _look_of(i: int) -> int:
+	if _stun[i] > 0.0:
+		return 1
+	if _flee[i] > 0.0:
+		return 2
+	if _dot_left[i * DOT_KINDS + Dot.PARASITE] > 0.0:
+		return 6
+	if _dot_left[i * DOT_KINDS + Dot.BURN] > 0.0:
+		return 5
+	if _dot_left[i * DOT_KINDS + Dot.POISON] > 0.0:
+		return 4
+	return 3 if _oil[i] > 0.0 else 0
 
 
 # --- Drawing ----------------------------------------------------------------------
@@ -1044,8 +1456,9 @@ func _draw_enemies() -> void:
 	var buf := _buffer
 	_buffer = PackedFloat32Array()
 	var t := _time * 9.0
-	var base := BODY_COLOR
+	var looks := LOOK_COLORS
 	for i in count:
+		var base := looks[_look[i]]
 		var alpha := (float((slice - i % groups + groups) % groups) + frac) / groups
 		var a := _prev[i]
 		var b := _pos[i]

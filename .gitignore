@@ -9,3 +9,7 @@
 Thumbs.db
 *.swp
 /game/tests/_scratch/
+# Art direction drafts (kept local)
+/docs/ChatGPT*.png
+/docs/art_direction_prompts.md
+/docs/game_art_direction_interview.json

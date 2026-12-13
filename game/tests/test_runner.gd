@@ -39,7 +39,7 @@ func _ready() -> void:
 		test_slide_jump_keeps_speed, test_slide_glides_before_friction,
 		test_landing_slide_keeps_speed, test_landing_slide_is_boosted,
 		test_crouch_under_ceiling, test_fuzz_no_escape,
-		test_spell_table, test_spell_codes_ignore_order, test_spell_every_kit_is_playable,
+		test_spell_table, test_spell_codes_count_elements, test_spell_every_kit_is_playable,
 		test_spell_menu_first, test_spell_radial, test_spell_keys_always_live, test_spell_aimed_needs_target,
 		test_spell_crafter_resets, test_spell_bindings, test_spell_rebinding, test_spell_request_reaches_player,
 		test_spell_two_hands, test_spell_hotbar,
@@ -51,10 +51,22 @@ func _ready() -> void:
 		test_health_hits_and_breaks, test_run_stages,
 		test_fireball_hits_swarm, test_sunlance_pierces_a_line, test_quake_blast_hits_swarm, test_black_hole_pulls_swarm,
 		test_updraft_throws_you_up, test_blast_jump_throws_and_hurts, test_steam_jet_flies_and_scalds,
-		test_meteor_dive_lands_on_target, test_stone_spring_launches_and_leaves_a_pillar, test_burrow_travels_untouchable,
-		test_flash_step_cuts_through, test_tidal_wave_carries_enemies, test_quagmire_slows_enemies,
-		test_undertow_drags_and_hurts, test_crystal_sentry_shoots_nearest, test_radiant_aura_burns_and_grows,
-		test_kindled_souls_chain, test_slipstream_keeps_slide_speed, test_mirage_extra_blink_and_decoy,
+		test_meteor_dive_lands_on_target, test_stone_spring_launches_from_a_pyramid, test_burrow_travels_untouchable,
+		test_flash_step_cuts_through, test_tidal_wave_carries_enemies,
+		test_meteor_drops_on_target, test_dragon_breath_sets_ablaze, test_radiant_aura_speeds_you_up,
+		test_lightning_bolt_bounces, test_eruption_goes_off_after_countdown, test_haste_cuts_cooldowns,
+		test_quicksand_slows_and_hurts, test_geyser_throws_enemies_and_you, test_body_surf_keeps_slide_speed,
+		test_blizzard_freezes_and_hurts, test_splash_aura_knocks_back, test_afterimage_adds_a_blink,
+		test_from_the_depths_eats_the_crowd, test_life_drain_heals_up_to_a_cap, test_tornado_circles_you,
+		test_diamond_skin_repels, test_mirror_burst_pushes_both_ways, test_rolling_boulder_rams_until_a_wall,
+		test_air_slash_hits_in_front, test_crush_lifts_then_smashes, test_starfall_strikes_and_speeds_you,
+		test_steam_vent_jets_follow_you, test_obsidian_wall_blocks_and_burns, test_decoy_draws_enemies_then_explodes,
+		test_oil_spray_doubles_next_fire_hit, test_steadfast_builds_in_straight_lines, test_carbon_copy_recasts_last_spell,
+		test_forge_and_ripple_boost_the_next_spell, test_sunflare_stuns_nearby, test_firestorm_hurts_more_the_faster_you_go,
+		test_magic_missile_homes_in, test_sand_blast_makes_enemies_flee, test_healing_spring_heals_you_in_it,
+		test_parasite_feeds_then_bursts, test_storm_strikes_enemies_and_you, test_rip_current_stays_until_recast,
+		test_lightrail_boosts_slides, test_poison_cloud_poisons_around_you, test_recall_tower_warps_you_back,
+		test_void_form_untouchable_and_lost, test_scalding_wake_burns_chasers,
 	]
 	for t in tests:
 		_current = t.get_method()
@@ -878,7 +890,9 @@ func test_fuzz_no_escape() -> void:
 
 const FIRE := SpellBook.Element.FIRE
 const WATER := SpellBook.Element.WATER
+const GROUND := SpellBook.Element.GROUND
 const AIR := SpellBook.Element.AIR
+const LIGHT := SpellBook.Element.LIGHT
 const DARK := SpellBook.Element.DARK
 
 
@@ -918,52 +932,65 @@ func _id(spell: Dictionary) -> StringName:
 
 
 func test_spell_table() -> void:
-	var pure := 0
-	var pairs := 0
+	var counts := {1: 0, 2: 0, 3: 0}
 	var seen := {}
 	var ids := {}
 	for spell: Dictionary in SpellBook.SPELLS:
 		var elements: Array = spell["elements"]
-		check(SpellBook.distinct(elements) == elements, "%s: list each element once, lowest first" % spell["name"])
-		check(not seen.has(str(elements)), "%s: another spell already uses %s" % [spell["name"], elements])
+		var key := str(SpellBook.sorted(elements))
+		check(elements.size() == 3, "%s: a code is three presses" % spell["name"])
+		check(not seen.has(key), "%s: another spell already uses %s" % [spell["name"], SpellBook.code_text(spell)])
 		check(not ids.has(spell["id"]), "duplicate id %s" % spell["id"])
-		seen[str(elements)] = true
+		seen[key] = true
 		ids[spell["id"]] = true
-		if elements.size() == 1:
-			pure += 1
-		elif elements.size() == 2:
-			pairs += 1
-		else:
-			check(false, "%s: a spell has one or two elements" % spell["name"])
-	check(pure == SpellBook.ELEMENT_COUNT, "every element needs a pure spell, found %d" % pure)
-	check(pairs == 15, "every pair of elements needs a spell, found %d" % pairs)
-	# Every spell has its own cooldown on the Spells tuning page.
+		var kinds := SpellBook.distinct(elements).size()
+		counts[kinds] = int(counts[kinds]) + 1
+		if kinds == 2:
+			check(elements[0] == elements[1], "%s: a ratio spell is written doubled element first" % spell["name"])
+		if kinds == 3:
+			check(SpellBook.sorted(elements) == elements, "%s: a triple is written in element order" % spell["name"])
+	check(SpellBook.SPELLS.size() == 56, "every code makes a spell: 56, found %d" % SpellBook.SPELLS.size())
+	check(counts[1] == 6 and counts[2] == 30 and counts[3] == 20,
+		"6 pure, 30 ratio and 20 triple spells, found %d, %d, %d" % [counts[1], counts[2], counts[3]])
+	# Every active spell has its own cooldown on the Spells tuning page
+	# (Carbon Copy's comes from what it copies).
 	var settings := SpellSettings.new()
 	for spell: Dictionary in SpellBook.SPELLS:
+		if SpellBook.is_passive(spell) or spell["id"] == &"carbon_copy":
+			continue
 		var prop: Variant = SpellSettings.COOLDOWNS.get(spell["id"])
 		if check(prop != null and str(prop) in settings, "%s needs a cooldown setting" % spell["name"]):
 			check(is_equal_approx(settings.cooldown_for(spell["id"]), float(settings.get(str(prop)))),
 				"%s: cooldown_for should read %s" % [spell["name"], prop])
+	# Spells placed where you aim have a range, and are flagged aimed.
+	for id: StringName in SpellSettings.AIM_AREAS:
+		check(SpellBook.is_aimed(SpellBook.by_id(id)) and settings.aim_range(id) > 0.0, "%s: aimed, with a range" % id)
 
 
-func test_spell_codes_ignore_order() -> void:
+func test_spell_codes_count_elements() -> void:
 	check(_id(SpellBook.spell_for([FIRE, FIRE, FIRE])) == &"fireball", "Fire three times is Fireball")
 	for code: Array in [[FIRE], [FIRE, FIRE], [FIRE, AIR], []]:
 		check(SpellBook.spell_for(code).is_empty(), "%s: fewer than three presses make nothing" % [code])
-	for code: Array in [[FIRE, AIR, AIR], [AIR, FIRE, FIRE], [FIRE, FIRE, AIR], [AIR, FIRE, AIR]]:
+	for code: Array in [[AIR, AIR, FIRE], [AIR, FIRE, AIR], [FIRE, AIR, AIR]]:
 		check(_id(SpellBook.spell_for(code)) == &"blast_jump", "%s should make Blast Jump" % [code])
-	check(SpellBook.spell_for([FIRE, WATER, AIR]).is_empty(), "three different elements make nothing yet")
+	for code: Array in [[FIRE, FIRE, AIR], [FIRE, AIR, FIRE], [AIR, FIRE, FIRE]]:
+		check(_id(SpellBook.spell_for(code)) == &"dragon_breath", "%s should make Dragon Breath, not Blast Jump" % [code])
+	for code: Array in [[FIRE, WATER, AIR], [AIR, WATER, FIRE], [WATER, FIRE, AIR]]:
+		check(_id(SpellBook.spell_for(code)) == &"steam_vent", "%s: three different elements make Steam Vent" % [code])
 	var blast := SpellBook.spell_for([FIRE, AIR, AIR])
-	check(SpellBook.can_finish([FIRE, FIRE], blast), "Fire, Fire can still become Blast Jump")
+	check(SpellBook.can_finish([FIRE], blast) and SpellBook.can_finish([AIR, AIR], blast), "Fire, or Air, Air, can still become Blast Jump")
+	check(not SpellBook.can_finish([FIRE, FIRE], blast), "Fire, Fire cannot become Blast Jump (it has one Fire)")
 	check(not SpellBook.can_finish([FIRE, WATER], blast), "Fire, Water cannot become Blast Jump")
-	check(not SpellBook.can_finish([FIRE, FIRE, FIRE], blast), "a finished Fireball code is not Blast Jump")
 	var kit := [AIR, FIRE, WATER, DARK]
 	check(SpellBook.recipe_slots(SpellBook.by_id(&"fireball"), kit) == [1, 1, 1], "a pure recipe is one key three times")
-	check(SpellBook.recipe_slots(blast, kit) == [0, 0, 1], "a pair recipe is its first key twice, then the second")
+	check(SpellBook.recipe_slots(blast, kit) == [0, 0, 1], "a ratio recipe is its doubled key twice, then the other")
+	check(SpellBook.recipe_slots(SpellBook.by_id(&"dragon_breath"), kit) == [1, 1, 0], "...whichever key is lower")
+	check(SpellBook.recipe_slots(SpellBook.by_id(&"steam_vent"), kit) == [0, 1, 2], "a triple's keys go lowest first")
 
 
-## The promise docs/SPELLS.md makes: every kit of 4 makes 10 spells, at least
-## 2 of them active movement spells and at least 3 active attacks.
+## The promise docs/SPELLS.md makes: every kit of 4 makes 20 spells (4 pure,
+## 12 ratio, 4 triples), at least 2 of them active movement spells and at
+## least 3 active attacks.
 func test_spell_every_kit_is_playable() -> void:
 	var kits := _all_kits()
 	for kit: Array in kits:
@@ -991,10 +1018,10 @@ func _check_kit_is_playable(kit: Array) -> void:
 			continue
 		if spell["role"] == SpellBook.Role.MOVEMENT:
 			moves += 1
-		else:
+		elif spell["role"] == SpellBook.Role.ATTACK:
 			attacks += 1
 	var names := ", ".join(kit.map(func(e: int) -> String: return SpellBook.ELEMENT_NAMES[e]))
-	check(spells.size() == 10, "%s makes %d spells, expected 10" % [names, spells.size()])
+	check(spells.size() == 20, "%s makes %d spells, expected 20" % [names, spells.size()])
 	check(moves >= 2, "%s has %d active movement spells" % [names, moves])
 	check(attacks >= 3, "%s has %d active attacks" % [names, attacks])
 
@@ -1014,20 +1041,20 @@ func test_spell_menu_first() -> void:
 	check(_act(c, &"spell_cast") and c.code == [1, 1] and rec["crafted"].is_empty() and rec["fizzles"] == 0,
 		"a click on two keys is refused and keeps the code")
 	_act(c, &"rune_1") # and Air
-	check(_id(c.preview()) == &"blast_jump", "Fire, Fire, Air makes the pair spell")
+	check(_id(c.preview()) == &"dragon_breath", "Fire, Fire, Air makes Dragon Breath")
 	_act(c, &"spell_cast")
-	check(rec["crafted"] == [&"blast_jump"] and _id(c.hands[0]) == &"blast_jump", "left click crafts Blast Jump into hand")
+	check(rec["crafted"] == [&"dragon_breath"] and _id(c.hands[0]) == &"dragon_breath", "left click crafts it into hand")
 	check(rec["created"].is_empty(), "...without casting it")
 	check(not c.menu_open and c.code.is_empty(), "crafting closes the menu and clears the code")
 	_act(c, &"spell_menu")
 	_keys(c, [&"rune_1", &"rune_2", &"rune_3"]) # Air, Fire, Water
-	check(c.preview().is_empty(), "three different elements make nothing")
+	check(_id(c.preview()) == &"steam_vent", "three different elements make a triple: Steam Vent")
 	_act(c, &"spell_cast")
-	check(rec["fizzles"] == 1 and c.code.is_empty(), "...and fizzle on the click")
-	check(c.menu_open, "a fizzle leaves the menu open to try again")
-	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: a passive
+	check(rec["fizzles"] == 0 and _id(c.hands[0]) == &"steam_vent", "...and it crafts")
+	_act(c, &"spell_menu")
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water, Water: a passive
 	_act(c, &"spell_cast")
-	check(_id(c.passive) == &"slipstream", "a cast passive should take the passive slot")
+	check(_id(c.passive) == &"body_surf", "a cast passive should take the passive slot")
 	_act(c, &"spell_menu")
 	_keys(c, [&"rune_4", &"rune_4", &"rune_4", &"rune_2"])
 	check(c.code == [1], "a fourth key starts a new code, got %s" % [c.code])
@@ -1054,10 +1081,10 @@ func test_spell_radial() -> void:
 	_flick(c, Vector2(0.0, -200.0)) # up: Air
 	check(c.code == [1, 0] and c.preview().is_empty(), "right then up is two picks, not a spell yet")
 	check(c.spells_if_added(0).size() == 1 and _id(c.spells_if_added(0)[0]) == &"blast_jump",
-		"after Fire, Air, every pick but Water leads to Blast Jump")
-	await _seconds(SpellCrafter.RADIAL_SETTLE + 0.05)
-	_flick(c, Vector2(0.0, 200.0)) # down: Water, which would make three different elements
-	check(rec["blocked"] == 1 and c.code.size() == 2, "a direction that makes nothing cannot be picked")
+		"after Fire, Air, another Air leads to Blast Jump")
+	check(_id(c.spells_if_added(1)[0]) == &"dragon_breath" and _id(c.spells_if_added(2)[0]) == &"steam_vent",
+		"...another Fire to Dragon Breath, and Water to the triple Steam Vent")
+	check(rec["blocked"] == 0, "every direction leads to a spell")
 	_act(c, &"spell_radial", false)
 	check(not c.menu_open and not c.look_locked(), "letting go of Tab closes the wheel and frees the view")
 	check(c.code == [1, 0], "...and keeps the code")
@@ -1094,7 +1121,7 @@ func test_spell_keys_always_live() -> void:
 	_act(c, &"spell_menu")
 	check(c.menu_open and c.code == [2], "the menu key shows the recipe list and keeps the code")
 	_keys(c, [&"rune_4", &"rune_4"]) # and Dark, Dark
-	check(_id(c.preview()) == &"undertow", "Water, Dark, Dark makes Undertow")
+	check(_id(c.preview()) == &"life_drain", "Water, Dark, Dark makes Life Drain")
 	check(_act(c, &"spell_cast") and c.code.is_empty(), "left click casts and clears the code")
 	_act(c, &"spell_menu")
 	check(not c.menu_open, "the menu key hides the recipe list again")
@@ -1140,7 +1167,7 @@ func test_spell_crafter_resets() -> void:
 	c.loadout = SpellCrafter.Loadout.HOTBAR
 	check(c.code.is_empty() and c.hands[0].is_empty() and c.bar[0].is_empty(), "switching slots starts clean, with every slot empty")
 	_keys(c, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast", &"rune_1", &"rune_3", &"rune_3", &"spell_cast", &"rune_1"])
-	check(_id(c.bar[0]) == &"fireball" and c.passives_on() == [&"slipstream"], "Fireball and Slipstream should be on the bar")
+	check(_id(c.bar[0]) == &"fireball" and c.passives_on() == [&"body_surf"], "Fireball and Body Surf should be on the bar")
 	var rec := {"passives": [&"x"]}
 	c.passives_changed.connect(func(ids: Array[StringName]) -> void: rec["passives"] = ids)
 	c.kit = [FIRE, WATER, AIR, DARK]
@@ -1211,33 +1238,33 @@ func test_spell_two_hands() -> void:
 	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark
 	_act(c, &"spell_cast")
 	check(_id(c.hands[1]) == Player.TETHER, "the second goes into the right hand")
-	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: a passive
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water, Water: a passive
 	_act(c, &"spell_cast")
-	check(_id(c.passive) == &"slipstream" and c.next_hand == 0, "a passive takes the passive slot and skips no hand")
-	_keys(c, [&"rune_3", &"rune_4", &"rune_4"]) # Water, Dark
+	check(_id(c.passive) == &"body_surf" and c.next_hand == 0, "a passive takes the passive slot and skips no hand")
+	_keys(c, [&"rune_3", &"rune_3", &"rune_4"]) # Water, Water, Dark
 	_act(c, &"spell_cast")
-	check(_id(c.hands[0]) == &"undertow" and _id(c.hands[1]) == Player.TETHER, "the third replaces the left hand")
+	check(_id(c.hands[0]) == &"from_the_depths" and _id(c.hands[1]) == Player.TETHER, "the third replaces the left hand")
 	rec["created"] = []
 	_act(c, &"spell_cast")
 	_act(c, &"spell_cast_2")
-	check(rec["created"] == [&"undertow", Player.TETHER], "left and right click cast their hands, got %s" % [rec["created"]])
-	# Hands: Undertow (left), Tether (right, older, so replaced next).
-	_keys(c, [&"rune_3", &"rune_4", &"rune_4"]) # Undertow again
+	check(rec["created"] == [&"from_the_depths", Player.TETHER], "left and right click cast their hands, got %s" % [rec["created"]])
+	# Hands: From the Depths (left), Tether (right, older, so replaced next).
+	_keys(c, [&"rune_3", &"rune_3", &"rune_4"]) # From the Depths again
 	_act(c, &"spell_cast")
-	check(_id(c.hands[0]) == &"undertow" and _id(c.hands[1]) == Player.TETHER and c.next_hand == 1,
+	check(_id(c.hands[0]) == &"from_the_depths" and _id(c.hands[1]) == Player.TETHER and c.next_hand == 1,
 		"crafting the left hand's spell with left click changes nothing")
-	_keys(c, [&"rune_3", &"rune_4", &"rune_4"])
+	_keys(c, [&"rune_3", &"rune_3", &"rune_4"])
 	_act(c, &"spell_cast_2")
-	check(_id(c.hands[1]) == &"undertow" and _id(c.hands[0]) == Player.TETHER,
+	check(_id(c.hands[1]) == &"from_the_depths" and _id(c.hands[0]) == Player.TETHER,
 		"crafting the left hand's spell with right click swaps the hands, not a copy in both")
 	check(c.next_hand == 0, "the older spell (Tether) is still replaced next, now in the left hand")
 	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
 	_act(c, &"spell_cast_2")
-	check(_id(c.hands[0]) == &"fireball" and _id(c.hands[1]) == &"undertow", "a new spell replaces the older one")
+	check(_id(c.hands[0]) == &"fireball" and _id(c.hands[1]) == &"from_the_depths", "a new spell replaces the older one")
 	c.cooldown_for = func(_id: StringName) -> float: return 5.0
-	_act(c, &"spell_cast_2") # cast Undertow: 5 s cooldown
-	_keys(c, [&"rune_3", &"rune_4", &"rune_4", &"spell_cast"])
-	check(_id(c.hands[0]) == &"undertow" and _id(c.hands[1]) == &"fireball", "a swap works during the cooldown")
+	_act(c, &"spell_cast_2") # cast From the Depths: 5 s cooldown
+	_keys(c, [&"rune_3", &"rune_3", &"rune_4", &"spell_cast"])
+	check(_id(c.hands[0]) == &"from_the_depths" and _id(c.hands[1]) == &"fireball", "a swap works during the cooldown")
 	var empty := _crafter(SpellCrafter.Scheme.KEYS, SpellCrafter.Loadout.TWO_HANDS)
 	_keys(empty, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast", &"rune_2", &"rune_2", &"rune_2", &"spell_cast_2"])
 	check(empty.hands[0].is_empty() and _id(empty.hands[1]) == &"fireball" and empty.next_hand == 0,
@@ -1254,13 +1281,13 @@ func test_spell_hotbar() -> void:
 	c.passives_changed.connect(func(ids: Array[StringName]) -> void: rec["passives"] = ids)
 	_keys(c, [&"rune_2", &"rune_2", &"rune_2"]) # Fire
 	_act(c, &"spell_cast")
-	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: Slipstream
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water, Water: Body Surf
 	_act(c, &"spell_cast")
-	check(_id(c.bar[0]) == &"fireball" and _id(c.bar[1]) == &"slipstream", "new spells fill the empty slots in order")
+	check(_id(c.bar[0]) == &"fireball" and _id(c.bar[1]) == &"body_surf", "new spells fill the empty slots in order")
 	check(c.selected == 0, "a passive does not take the selection")
-	_keys(c, [&"rune_4", &"rune_2", &"rune_2"]) # Dark, Fire: Kindled Souls
+	_keys(c, [&"rune_4", &"rune_4", &"rune_2"]) # Dark, Dark, Fire: Haste
 	_act(c, &"spell_cast")
-	check(rec["passives"] == [&"slipstream", &"kindled_souls"], "every passive on the bar is on, got %s" % [rec["passives"]])
+	check(rec["passives"] == [&"body_surf", &"haste"], "every passive on the bar is on, got %s" % [rec["passives"]])
 	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark
 	_act(c, &"spell_cast")
 	check(_id(c.bar[3]) == Player.TETHER and c.selected == 3, "an active spell fills the last slot and is selected")
@@ -1279,7 +1306,7 @@ func test_spell_hotbar() -> void:
 	_keys(c, [&"rune_3", &"rune_3", &"rune_3"]) # Water: Tidal Wave
 	_act(c, &"spell_cast")
 	check(_id(c.bar[1]) == &"tidal_wave", "with the bar full, a new spell replaces the selected slot")
-	check(rec["passives"] == [&"kindled_souls"], "...and the passive it replaced goes off, got %s" % [rec["passives"]])
+	check(rec["passives"] == [&"haste"], "...and the passive it replaced goes off, got %s" % [rec["passives"]])
 
 
 func _bound_mouse(action: StringName, button: MouseButton) -> bool:
@@ -1506,9 +1533,9 @@ func test_spell_stays_in_hand() -> void:
 	await _seconds(0.55)
 	_act(c, &"spell_cast")
 	check(rec["created"] == [&"fireball", &"fireball"], "with no code, left click casts the spell in hand again")
-	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water: a passive
+	_keys(c, [&"rune_1", &"rune_3", &"rune_3"]) # Air, Water, Water: a passive
 	_act(c, &"spell_cast")
-	check(_id(c.passive) == &"slipstream" and _id(c.hands[0]) == &"fireball", "a passive must not replace the spell in hand")
+	check(_id(c.passive) == &"body_surf" and _id(c.hands[0]) == &"fireball", "a passive must not replace the spell in hand")
 	_keys(c, [&"rune_1", &"rune_4", &"rune_4"]) # Air, Dark
 	_act(c, &"spell_cast")
 	check(_id(c.hands[0]) == Player.TETHER, "casting a new code swaps the spell in hand")
@@ -1574,7 +1601,7 @@ func _swarm(obstacles: Array[Rect2] = []) -> EnemySwarm:
 
 
 ## SpellFx and SpellCombat wired to the wizard, as main.gd does it.
-func _combat(swarm: EnemySwarm) -> SpellCombat:
+func _combat(swarm: EnemySwarm, health: PlayerHealth = null) -> SpellCombat:
 	var rig := player.get_node("CameraRig") as CameraRig
 	var fx := SpellFx.new()
 	fx.player = player
@@ -1586,6 +1613,7 @@ func _combat(swarm: EnemySwarm) -> SpellCombat:
 	combat.fx = fx
 	combat.swarm = swarm
 	combat.settings = sp
+	combat.health = health
 	world.add_child(combat)
 	return combat
 
@@ -1916,6 +1944,8 @@ func _passives(swarm: EnemySwarm, combat: SpellCombat) -> SpellPassives:
 	passives.fx = combat.fx
 	passives.swarm = swarm
 	passives.settings = sp
+	passives.mods = combat.mods
+	passives.health = combat.health
 	world.add_child(passives)
 	return passives
 
@@ -2027,28 +2057,6 @@ func test_meteor_dive_lands_on_target() -> void:
 	check(not player.can_cast_spell(Player.METEOR_DIVE), "aiming at the sky leaves no target")
 
 
-func test_stone_spring_launches_and_leaves_a_pillar() -> void:
-	_floor()
-	_place(Vector3.ZERO)
-	await _settle()
-	var combat := _combat(null)
-	input.cast(&"stone_spring")
-	await _tick(2)
-	check(player.velocity.y > sp.spring_up - 1.0, "should be launched up, vy %.1f" % player.velocity.y)
-	check(player.velocity.dot(player.forward_dir()) > sp.spring_forward - 0.5, "and forward")
-	await _seconds(0.5)
-	var space := world.get_world_3d().direct_space_state
-	var down := PhysicsRayQueryParameters3D.create(Vector3(0, 8, 0), Vector3(0, -1, 0))
-	var hit := space.intersect_ray(down)
-	check(combat.pillar_count() == 1, "the pillar should stand")
-	check(not hit.is_empty() and absf((hit["position"] as Vector3).y - sp.spring_height) < 0.05,
-		"the pillar top should be solid at %.1f m, got %s" % [sp.spring_height, hit.get("position")])
-	await _seconds(sp.spring_duration)
-	hit = space.intersect_ray(down)
-	check(combat.pillar_count() == 0, "the pillar should be gone after %.1f s" % sp.spring_duration)
-	check(not hit.is_empty() and absf((hit["position"] as Vector3).y) < 0.05, "only the floor should be left")
-
-
 func test_burrow_travels_untouchable() -> void:
 	_floor()
 	_place(Vector3.ZERO)
@@ -2126,173 +2134,963 @@ func test_tidal_wave_carries_enemies() -> void:
 	check(_lowest_health(swarm) < 500.0, "and hurt them on the way")
 
 
-func test_quagmire_slows_enemies() -> void:
+## Cast a spell the way main.gd does: SpellCombat carries it out, and the
+## player too if it moves you.
+func _cast(combat: SpellCombat, id: StringName) -> void:
+	combat.cast(SpellBook.by_id(id))
+
+
+func _health() -> PlayerHealth:
+	var h := PlayerHealth.new()
+	world.add_child(h)
+	return h
+
+
+## Health of the enemy nearest `at`.
+func _health_near(swarm: EnemySwarm, at: Vector3) -> float:
+	var i := swarm.nearest_index(at + Vector3.UP * 0.6, 3.0)
+	return swarm.health_of(i) if i >= 0 else -1.0
+
+
+## Indices of the enemies with less than `full` health.
+func _hurt_count(swarm: EnemySwarm, full: float) -> int:
+	var n := 0
+	for i in swarm.count:
+		if swarm.health_of(i) < full - 0.01:
+			n += 1
+	return n
+
+
+# --- Ratio spells ------------------------------------------------------------------
+
+func test_meteor_drops_on_target() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	var target := Vector3(0, 0, -15)
+	_grid(swarm, target)
+	var combat := _combat(swarm)
+	_aim_at(target)
+	await _tick(3)
+	check(player.can_cast_spell(&"meteor"), "a floor 15 m away is a target")
+	_cast(combat, &"meteor")
+	await _seconds(sp.strike_delay * 0.5)
+	check(swarm.kills == 0, "nothing happens before the meteor lands")
+	await _seconds(sp.strike_delay * 0.5 + 0.1)
+	check(swarm.kills == 9, "the meteor should kill the crowd where it lands, killed %d" % swarm.kills)
+	_aim_at(Vector3(0, 30, -20))
+	await _tick(3)
+	check(not player.can_cast_spell(&"meteor"), "aiming at the sky leaves no target")
+
+
+func test_dragon_breath_sets_ablaze() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	for x in [-1.0, 0.0, 1.0]:
+		swarm.add_at(Vector3(x, 0, -5))
+	swarm.add_at(Vector3(0, 0, 5)) # behind you
+	var combat := _combat(swarm)
+	_cast(combat, &"dragon_breath")
+	await _tick()
+	var burning := 0
+	for i in swarm.count:
+		if swarm.dot_left(i, EnemySwarm.Dot.BURN) > 0.0:
+			burning += 1
+	check(burning == 3, "the three enemies in the cone should burn, %d do" % burning)
+	await _seconds(1.0)
+	check(_health_near(swarm, Vector3(0, 0, -5)) < 500.0 - sp.breath_dps * 0.8, "and lose health over time")
+	check(is_equal_approx(_health_near(swarm, Vector3(0, 0, 5)), 500.0), "the one behind you is untouched")
+
+
+func test_radiant_aura_speeds_you_up() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	await _seconds(1.5)
+	var normal := hspeed()
+	player.passives = [&"radiant_aura"]
+	await _seconds(1.5)
+	near(hspeed(), normal * (1.0 + sp.aura_speed_bonus), 0.3, "sprint speed with Radiant Aura")
+	check(is_equal_approx(player.speed_scale(), 1.0 + sp.aura_speed_bonus), "every top speed is scaled")
+
+
+func test_lightning_bolt_bounces() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	for k in 7: # a row, 3 m apart
+		swarm.add_at(Vector3(0, 0, -6.0 - 3.0 * k))
+	swarm.add_at(Vector3(30, 0, -6)) # far off to the side
+	var combat := _combat(swarm)
+	var rec := {"hits": -1}
+	combat.bolt_chained.connect(func(hits: int) -> void: rec["hits"] = hits)
+	_aim_at(Vector3(0, 0.6, -6))
+	await _tick(3)
+	_cast(combat, &"lightning_bolt")
+	await _seconds(0.5)
+	check(int(rec["hits"]) == 1 + sp.bolt_bounces, "should hit the first enemy and bounce %d times, hit %d" % [sp.bolt_bounces, rec["hits"]])
+	check(_hurt_count(swarm, 500.0) == 1 + sp.bolt_bounces, "that many enemies should be hurt")
+	check(is_equal_approx(_health_near(swarm, Vector3(30, 0, -6)), 500.0), "the far one is out of reach")
+
+
+func test_eruption_goes_off_after_countdown() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	sp.eruption_delay = 2.0
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	for i in 8:
+		var a := TAU * i / 8.0
+		swarm.add_at(Vector3(cos(a) * 6.0, 0.0, sin(a) * 6.0))
+	var combat := _combat(swarm)
+	_cast(combat, &"eruption")
+	input.move = Vector2(0, 1) # it goes off wherever you are then
+	await _seconds(0.5)
+	input.move = Vector2.ZERO
+	await _seconds(1.2)
+	check(swarm.kills == 0, "nothing until the countdown ends")
+	await _seconds(0.5)
+	check(swarm.kills == 8, "then a large blast from you, killed %d" % swarm.kills)
+
+
+func test_haste_cuts_cooldowns() -> void:
+	var swarm := _swarm()
+	var passives := _passives(swarm, _combat(swarm))
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
+	c.cooldown_for = func(_id: StringName) -> float: return 10.0
+	c.cooldown_scale = passives.cooldown_scale
+	c.spell_created.connect(passives.on_cast)
+	_keys(c, [&"rune_2", &"rune_2", &"rune_2", &"spell_cast"]) # Fireball in hand
+	_act(c, &"spell_cast")
+	near(c.cooldown_left(c.hands[0]), 10.0, 0.05, "no Haste: full cooldown")
+	player.passives = [&"haste"]
+	for k in 3:
+		passives.on_cast({})
+	near(passives.cooldown_scale(), 1.0 - 3.0 * sp.haste_per_cast, 0.001, "three casts cut cooldowns three times")
+	c.cooldowns.clear()
+	_act(c, &"spell_cast")
+	near(c.cooldown_left(c.hands[0]), 10.0 * (1.0 - 3.0 * sp.haste_per_cast), 0.05, "the next cooldown is shorter")
+	for k in 20:
+		passives.on_cast({})
+	near(passives.cooldown_scale(), 1.0 - sp.haste_max, 0.001, "up to a limit")
+	await _seconds(sp.haste_stack_time + 0.1)
+	check(passives.haste_stacks() == 0 and is_equal_approx(passives.cooldown_scale(), 1.0), "the stacks run out")
+
+
+func test_quicksand_slows_and_hurts() -> void:
 	_floor()
 	_place(Vector3(3, 0, 10))
 	await _settle()
 	var swarm := _swarm()
-	var mud := Vector3(-6, 0, -10)
-	swarm.add_at(mud + Vector3(0, 0, -3)) # 0: starts in the mud
+	var sand := Vector3(-6, 0, -10)
+	swarm.add_at(sand + Vector3(0, 0, -3)) # 0: starts in it
 	swarm.add_at(Vector3(14, 0, -13)) # 1: well clear of it
 	var combat := _combat(swarm)
-	sp.quag_duration = 1.5
-	_aim_at(mud)
+	sp.quicksand_duration = 1.5
+	_aim_at(sand)
 	await _tick(3)
-	combat.cast(SpellBook.by_id(&"quagmire"))
-	check(swarm.slow_zone_count() == 1, "the mud should be down")
+	_cast(combat, &"quicksand")
+	check(swarm.slow_zone_count() == 1, "the quicksand should be down")
 	var start := [swarm.position_of(0), swarm.position_of(1)]
 	await _seconds(1.0)
-	var in_mud := swarm.position_of(0).distance_to(start[0])
+	var in_sand := swarm.position_of(0).distance_to(start[0])
 	var clear := swarm.position_of(1).distance_to(start[1])
-	check(in_mud < clear * (1.0 - sp.quag_slow) * 1.25, "mud should slow enemies: %.2f m in it, %.2f m outside" % [in_mud, clear])
+	check(in_sand < clear * (1.0 - sp.quicksand_slow) * 1.25, "it should slow enemies: %.2f m in it, %.2f m outside" % [in_sand, clear])
+	check(swarm.health_of(0) < swarm.settings.health and is_equal_approx(swarm.health_of(1), swarm.settings.health),
+		"and hurt only the one in it")
 	await _seconds(0.7)
-	check(swarm.slow_zone_count() == 0, "the mud should dry up after %.1f s" % sp.quag_duration)
+	check(swarm.slow_zone_count() == 0, "it should be gone after %.1f s" % sp.quicksand_duration)
 
 
-func test_undertow_drags_and_hurts() -> void:
+func test_geyser_throws_enemies_and_you() -> void:
 	_floor()
-	_place(Vector3(0, 0, 10))
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	var spot := Vector3(0, 0, -8)
+	swarm.add_at(spot)
+	var combat := _combat(swarm)
+	_aim_at(spot)
+	await _tick(3)
+	_cast(combat, &"geyser")
+	await _seconds(sp.geyser_delay * 0.5)
+	check(swarm.position_of(0).y < 0.1, "nothing is thrown before it erupts")
+	await _seconds(sp.geyser_delay * 0.5 + 0.25)
+	check(swarm.position_of(0).y > 1.5, "it throws the enemy on it up, y = %.2f" % swarm.position_of(0).y)
+	# It keeps going: run onto it.
+	_aim_at(spot + Vector3(0, 0, -10))
+	input.move = Vector2(0, 1)
+	var peak := 0.0
+	for i in 300:
+		await _tick()
+		peak = maxf(peak, player.global_position.y)
+	check(peak > sp.geyser_height - 1.0, "running onto it throws you about %.0f m up, peak %.1f" % [sp.geyser_height, peak])
+
+
+func test_body_surf_keeps_slide_speed() -> void:
+	_floor()
+	var lost := []
+	for on in [false, true]:
+		_place(Vector3(0, 0, 20))
+		var on_list: Array[StringName] = [&"body_surf"]
+		player.passives = on_list if on else ([] as Array[StringName])
+		input.crouch = false
+		input.move = Vector2(0, 1)
+		await _settle()
+		await _seconds(0.8)
+		input.crouch = true
+		await _seconds(s.slide_glide_time + 0.05)
+		var start := hspeed()
+		await _seconds(0.5)
+		lost.append(start - hspeed())
+	check(float(lost[1]) < float(lost[0]) * (sp.surf_friction_share + 0.1),
+		"Body Surf slides should lose much less speed: %.2f vs %.2f m/s" % [lost[1], lost[0]])
+
+
+func test_blizzard_freezes_and_hurts() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	var spot := Vector3(0, 0, -12)
+	swarm.add_at(spot)
+	var combat := _combat(swarm)
+	sp.blizzard_duration = 2.0
+	_aim_at(spot)
+	await _tick(3)
+	_cast(combat, &"blizzard")
+	await _tick(2)
+	swarm.add_at(spot + Vector3(2, 0, 0)) # walks in after the cast
+	await _tick(3)
+	check(swarm.is_stunned(0) and swarm.is_stunned(1), "enemies in it are frozen, even ones that come in later")
+	var at := swarm.position_of(0)
+	await _seconds(1.0)
+	check(swarm.position_of(0).distance_to(at) < 0.1, "a frozen enemy doesn't move")
+	check(swarm.health_of(0) < swarm.settings.health, "and is hurt")
+	await _seconds(1.2)
+	check(not swarm.is_stunned(0), "it thaws when the blizzard ends")
+
+
+func test_splash_aura_knocks_back() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.add_at(Vector3(0, 0, -2))
+	var passives := _passives(swarm, _combat(swarm))
+	var rec := {"hits": 0}
+	passives.splashed.connect(func(hits: int) -> void: rec["hits"] += hits)
+	player.passives = [&"splash_aura"]
+	await _seconds(0.4)
+	check(int(rec["hits"]) == 1, "a splash should go off and catch the enemy")
+	check(swarm.position_of(0).length() > 3.0, "and knock it back, now %.1f m away" % swarm.position_of(0).length())
+	check(is_equal_approx(swarm.health_of(0), swarm.settings.health), "without hurting it")
+
+
+func test_afterimage_adds_a_blink() -> void:
+	var normal := player.max_blink_charges()
+	player.passives = [&"afterimage"]
+	check(player.max_blink_charges() == normal + 1, "Afterimage adds a blink charge")
+	await _seconds(s.blink_recharge_time + 0.1)
+	near(player.blink_charges, normal + 1, 0.01, "and it fills up")
+
+
+func test_from_the_depths_eats_the_crowd() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 100000.0
+	var target := Vector3(0, 0, -15)
+	_grid(swarm, target)
+	var combat := _combat(swarm)
+	_aim_at(target)
+	await _tick(3)
+	_cast(combat, &"from_the_depths")
+	await _seconds(sp.depths_delay * 0.8)
+	check(swarm.kills == 0 and player.boost_share() == 0.0, "nothing before it rises")
+	await _seconds(sp.depths_delay * 0.2 + 0.1)
+	check(swarm.kills == 9, "it eats every enemy there, however tough, ate %d" % swarm.kills)
+	near(player.boost_share(), sp.depths_boost, 0.001, "and you get a speed boost")
+	check(player.speed_scale() > 1.0, "that raises your top speed")
+
+
+func test_life_drain_heals_up_to_a_cap() -> void:
+	_floor()
+	_place(Vector3.ZERO)
 	await _settle()
 	var swarm := _swarm()
 	swarm.settings.speed = 0.01
 	swarm.settings.health = 1000.0
-	var center := Vector3(0, 0, -6)
 	for i in 8:
 		var a := TAU * i / 8.0
-		swarm.add_at(center + Vector3(cos(a), 0.0, sin(a)) * 6.0)
+		swarm.add_at(Vector3(cos(a) * 3.0, 0.0, sin(a) * 3.0))
+	var health := _health()
+	health.health = 50.0
+	var combat := _combat(swarm, health)
+	_passives(swarm, combat)
+	player.passives = [&"life_drain"]
+	await _seconds(1.0)
+	check(_lowest_health(swarm) < 1000.0 - sp.drain_dps * 0.8, "it drains the enemies near you")
+	check(health.health > 50.0, "and heals you, now %.1f" % health.health)
+	check(health.health <= 50.0 + sp.drain_heal_cap * 1.05, "but no more than %.0f a second, healed %.1f" % [sp.drain_heal_cap, health.health - 50.0])
+
+
+func test_tornado_circles_you() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	for i in 4: # on the tornado's circle
+		var a := TAU * i / 4.0 + 0.4
+		swarm.add_at(Vector3(cos(a), 0.0, sin(a)) * sp.tornado_orbit)
+	var passives := _passives(swarm, _combat(swarm))
+	player.passives = [&"tornado"]
+	await _tick(2)
+	check(passives.tornado_count() == 1, "a tornado should start")
+	await _seconds(sp.tornado_duration)
+	check(_hurt_count(swarm, 500.0) == 4, "going round you it hits every enemy on its circle, hit %d" % _hurt_count(swarm, 500.0))
+	var pushed := 0
+	for i in swarm.count:
+		if Vector2(swarm.position_of(i).x, swarm.position_of(i).z).length() > sp.tornado_orbit + 0.5:
+			pushed += 1
+	check(pushed == 4, "and throws them away from you, %d were" % pushed)
+	check(passives.tornado_count() == 0, "then it dies down")
+
+
+func test_diamond_skin_repels() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.health = 1000.0
+	for i in 4:
+		var a := TAU * i / 4.0
+		swarm.add_at(Vector3(cos(a), 0.0, sin(a)) * 4.0)
+	var passives := _passives(swarm, _combat(swarm))
+	player.passives = [&"diamond_skin"]
+	var rec := {"repelled": 0}
+	swarm.repelled.connect(func(_at: Vector3) -> void: rec["repelled"] += 1)
+	await _seconds(3.0)
+	check(int(rec["repelled"]) > 0, "enemies reaching you should be knocked back")
+	check(swarm.touches == 0, "and never touch you, %d touches" % swarm.touches)
+	check(_lowest_health(swarm) < 1000.0 - sp.diamond_min_damage * 0.9, "and take damage")
+	player.passives = []
+	await _seconds(2.0)
+	check(swarm.touches > 0, "without it they touch you")
+	passives.queue_free()
+
+
+func test_stone_spring_launches_from_a_pyramid() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var combat := _combat(null)
+	input.move = Vector2(0, 1)
+	await _seconds(0.5)
+	var running := hspeed()
+	input.move = Vector2.ZERO
+	input.cast(&"stone_spring")
+	await _tick(2)
+	check(player.velocity.y > sp.spring_up - 1.0, "should be launched up, vy %.1f" % player.velocity.y)
+	check(hspeed() > running - 1.0, "keeping your speed, %.1f of %.1f m/s" % [hspeed(), running])
+	await _seconds(0.5)
+	var space := world.get_world_3d().direct_space_state
+	var base: Vector3 = (combat._pillars[0]["body"] as Node3D).global_position
+	var top := space.intersect_ray(PhysicsRayQueryParameters3D.create(base + Vector3(0, 8, 0), base + Vector3(0, -1, 0)))
+	var side := space.intersect_ray(PhysicsRayQueryParameters3D.create(base + Vector3(1, 8, 0), base + Vector3(1, -1, 0)))
+	check(combat.pillar_count() == 1, "the pyramid should stand")
+	check(not top.is_empty() and absf((top["position"] as Vector3).y - base.y - sp.spring_height) < 0.1,
+		"its top should be solid at %.1f m, got %s" % [sp.spring_height, top.get("position")])
+	# Its corners point along the axes, so 1 m out along x is 1/sqrt(2) m in
+	# from a face.
+	check(not side.is_empty() and absf((side["position"] as Vector3).y - base.y - (sp.spring_height - sqrt(0.5))) < 0.1
+		and (side["normal"] as Vector3).y > 0.65 and (side["normal"] as Vector3).y < 0.75,
+		"its sides slope at 45 degrees, got %s" % [side])
+	await _seconds(sp.spring_duration)
+	check(combat.pillar_count() == 0, "the pyramid should be gone after %.1f s" % sp.spring_duration)
+
+
+func test_mirror_burst_pushes_both_ways() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	var panel_z := -sp.mirror_distance
+	swarm.add_at(Vector3(0, 0, panel_z - 2.0)) # beyond the panel
+	swarm.add_at(Vector3(0.5, 0, panel_z + 1.5)) # between you and it
+	var combat := _combat(swarm)
+	_cast(combat, &"mirror_burst")
+	await _seconds(sp.mirror_delay * 0.5)
+	check(_hurt_count(swarm, 500.0) == 0, "nothing before the burst")
+	await _seconds(sp.mirror_delay * 0.5 + 0.05)
+	check(_hurt_count(swarm, 500.0) == 2, "the burst hurts enemies on both sides")
+	check(player.velocity.z > 3.0, "and pushes you back, vz %.1f" % player.velocity.z)
+	await _seconds(0.4)
+	var beyond := swarm.nearest_index(Vector3(0, 0.6, panel_z - 6.0), 20.0)
+	check(swarm.position_of(beyond).z < panel_z - 3.0, "the far enemy is thrown away from the panel")
+	var between := swarm.nearest_index(Vector3(0, 0.6, 5.0), 20.0)
+	check(swarm.position_of(between).z > panel_z + 2.5, "and the near one toward you, away from it")
+
+
+func test_rolling_boulder_rams_until_a_wall() -> void:
+	_floor()
+	_box(Vector3(0, 1.5, -22), Vector3(20, 3, 1))
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	for k in 4:
+		swarm.add_at(Vector3(0.2, 0, -5.0 - 3.0 * k))
+	_combat(swarm)
+	input.cast(&"rolling_boulder")
+	await _seconds(0.3)
+	check(player.state == Player.State.ROLL and player.untouchable, "you roll, and nothing can hurt you")
+	check(hspeed() >= sp.boulder_speed - 0.5, "at boulder speed, %.1f" % hspeed())
+	input.yaw = deg_to_rad(60.0)
+	await _seconds(0.2)
+	check(absf(player.global_position.x) < 0.3, "you can't steer it, x = %.2f" % player.global_position.x)
+	await _seconds(1.0)
+	check(player.state != Player.State.ROLL, "it ends at the wall")
+	check(player.global_position.z > -22.0, "in front of the wall, z = %.1f" % player.global_position.z)
+	check(_hurt_count(swarm, 500.0) == 4, "every enemy in the way is rammed, %d were" % _hurt_count(swarm, 500.0))
+	var aside := 0
+	for i in swarm.count:
+		if absf(swarm.position_of(i).x) > sp.boulder_radius:
+			aside += 1
+	check(aside == 4, "and thrown out of the way, %d were" % aside)
+
+
+func test_air_slash_hits_in_front() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	swarm.add_at(Vector3(1, 0, -3))
+	swarm.add_at(Vector3(0, 0, 3))
+	var combat := _combat(swarm)
+	_cast(combat, &"air_slash")
+	await _tick()
+	near(_health_near(swarm, Vector3(1, 0, -3)), 500.0 - sp.slash_damage, 0.5, "the enemy in front takes the slash")
+	check(is_equal_approx(_health_near(swarm, Vector3(0, 0, 3)), 500.0), "the one behind you is untouched")
+
+
+func test_crush_lifts_then_smashes() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	var target := Vector3(0, 0, -15)
+	_grid(swarm, target)
+	swarm.add_at(target + Vector3(15, 0, 0)) # outside
+	var combat := _combat(swarm)
+	var rec := {"ended": []}
+	combat.areas.two_click_ended.connect(func(id: StringName) -> void: (rec["ended"] as Array).append(id))
+	_aim_at(target)
+	await _tick(3)
+	_cast(combat, &"crush")
+	check(swarm.lifted_count() == 9 and combat.is_pending(&"crush"), "it lifts the 9 enemies in the area and waits")
+	await _seconds(0.6)
+	check(swarm.position_of(0).y > sp.crush_height - 1.0, "they hang in the air, y = %.1f" % swarm.position_of(0).y)
+	_aim_at(Vector3(0, 30, -20)) # the second click needs no target
+	await _tick(3)
+	_cast(combat, &"crush")
+	await _tick(2)
+	check(swarm.kills == 9, "the second click smashes them down, killed %d" % swarm.kills)
+	check(swarm.count == 1, "the one outside is spared")
+	check(not combat.is_pending(&"crush") and rec["ended"] == [&"crush"], "and it is over")
+	# Without a second click, they come down on their own.
+	_grid(swarm, target)
+	_aim_at(target)
+	await _tick(3)
+	_cast(combat, &"crush")
+	await _seconds(sp.crush_hold + 0.1)
+	check(swarm.kills == 18 and not combat.is_pending(&"crush"), "after %.0f s they are smashed anyway" % sp.crush_hold)
+
+
+func test_starfall_strikes_and_speeds_you() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	var target := Vector3(0, 0, -6) # you are inside it
+	_grid(swarm, target)
+	var combat := _combat(swarm)
+	var rec := {"stars": 0}
+	combat.areas.struck.connect(func(_id: StringName, _at: Vector3, hits: int) -> void: rec["stars"] += hits)
+	sp.starfall_duration = 1.0
+	_aim_at(target)
+	await _tick(3)
+	_cast(combat, &"starfall")
+	await _tick(3)
+	check(player.boost_share() > 0.0, "standing in it speeds you up")
+	await _seconds(1.1)
+	var lost := 0.0
+	for i in swarm.count:
+		lost += 1000.0 - swarm.health_of(i)
+	check(int(rec["stars"]) >= 5, "stars should keep falling, %d hit" % rec["stars"])
+	near(lost, rec["stars"] * sp.starfall_damage, 0.5, "each star hits a single enemy")
+
+
+# --- Triples -------------------------------------------------------------------------
+
+func test_steam_vent_jets_follow_you() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	swarm.add_at(Vector3(0, 0, -4)) # on the jet straight ahead
+	swarm.add_at(Vector3(4.0 * sin(deg_to_rad(30.0)), 0, -4.0 * cos(deg_to_rad(30.0)))) # between two jets
+	var combat := _combat(swarm)
+	_cast(combat, &"steam_vent")
+	await _seconds(0.5)
+	check(swarm.health_of(0) < 500.0, "the enemy on a jet is scalded")
+	check(is_equal_approx(swarm.health_of(1), 500.0), "the one between jets is not")
+	check(swarm.position_of(0).z < -4.5, "and pushed out along the jet, z = %.1f" % swarm.position_of(0).z)
+	await _seconds(sp.vent_duration)
+	check(combat.areas.effect_count(&"steam_vent") == 0, "the jets stop after %.0f s" % sp.vent_duration)
+
+
+func test_obsidian_wall_blocks_and_burns() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.health = 1000.0
+	swarm.add_at(Vector3(0, 0, -12)) # comes at you through the wall
+	var combat := _combat(swarm)
+	_cast(combat, &"obsidian_wall")
+	check(swarm.blocker_count() == 1, "enemies are blocked by it")
+	await _tick(2)
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(Vector3(0, 1.5, 0), Vector3(0, 1.5, -10), Player.WORLD_MASK, [player.get_rid()]))
+	check(not hit.is_empty() and absf((hit["position"] as Vector3).z + sp.wall_distance) < 0.6,
+		"it is solid, %.0f m in front of you, to run on" % sp.wall_distance)
+	await _seconds(3.0)
+	check(swarm.position_of(0).z < -sp.wall_distance, "the enemy can't get through, z = %.1f" % swarm.position_of(0).z)
+	check(swarm.health_of(0) < 1000.0, "and burns where it touches the wall")
+	await _seconds(sp.wall_duration - 2.9)
+	check(swarm.blocker_count() == 0 and combat.areas.effect_count(&"obsidian_wall") == 0, "it is gone after %.0f s" % sp.wall_duration)
+
+
+func test_decoy_draws_enemies_then_explodes() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	for i in 6:
+		swarm.add_at(Vector3(-8.0 + i * 0.8, 0, -10))
+	var combat := _combat(swarm)
+	var rec := {"hits": -1}
+	combat.exploded.connect(func(id: StringName, _at: Vector3, hits: int) -> void:
+		if id == &"decoy":
+			rec["hits"] = hits)
+	_cast(combat, &"decoy")
+	check(swarm.decoy != null, "enemies should chase the decoy")
+	_place(Vector3(25, 0, 25)) # walk away from it
+	await _seconds(sp.decoy_time - 0.1)
+	check(int(rec["hits"]) == -1, "it waits before exploding")
+	check(swarm.position_of(0).distance_to(Vector3.ZERO) < 4.0, "the enemies went to it, not you")
+	await _seconds(0.2)
+	check(int(rec["hits"]) >= 5 and swarm.kills >= 5, "then it explodes among them, hit %d" % rec["hits"])
+
+
+func test_oil_spray_doubles_next_fire_hit() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 500.0
+	swarm.add_at(Vector3(0, 0, -10))
+	swarm.add_at(Vector3(15, 0, -10))
+	var combat := _combat(swarm)
+	_aim_at(Vector3(0, 0.6, -10))
+	await _tick(3)
+	_cast(combat, &"oil_spray")
+	await _seconds(0.6)
+	check(swarm.is_oiled(0) and not swarm.is_oiled(1), "the blob oils the enemy it hits")
+	combat._hurt_each(&"sunlance", PackedInt32Array([0]), 10.0)
+	check(swarm.is_oiled(0) and is_equal_approx(swarm.health_of(0), 490.0), "a non-Fire hit leaves the oil on")
+	combat._hurt_each(&"fireball", PackedInt32Array([0, 1]), 10.0)
+	near(swarm.health_of(0), 490.0 - 10.0 * sp.oil_bonus, 0.01, "the first Fire hit is multiplied")
+	near(swarm.health_of(1), 490.0, 0.01, "an enemy without oil takes the normal hit")
+	combat._hurt_each(&"fireball", PackedInt32Array([0]), 10.0)
+	near(swarm.health_of(0), 480.0 - 10.0 * sp.oil_bonus, 0.01, "and the oil is gone after it")
+
+
+func test_steadfast_builds_in_straight_lines() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var combat := _combat(null)
+	player.passives = [&"steadfast"]
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	await _seconds(4.0)
+	var built := player.steadfast_stacks
+	check(built >= 3.0, "going straight builds stacks, %.1f" % built)
+	check(player.speed_scale() > 1.0 and combat.mods.steadfast() > 1.0, "for speed and damage")
+	input.move = Vector2.ZERO
+	input.sprint = false
+	await _seconds(1.0)
+	check(player.steadfast_stacks < built and player.steadfast_stacks > built - 1.0,
+		"they fall off slowly when you don't turn, %.1f -> %.1f" % [built, player.steadfast_stacks])
+	var before := player.steadfast_stacks
+	input.move = Vector2(0, 1)
+	for i in 60: # running in a tight circle
+		input.yaw += deg_to_rad(6.0)
+		await _tick()
+	check(player.steadfast_stacks < before - 2.0, "and quickly when you turn, %.1f -> %.1f" % [before, player.steadfast_stacks])
+
+
+func test_carbon_copy_recasts_last_spell() -> void:
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
+	c.kit = [FIRE, GROUND, LIGHT, AIR]
+	c.cooldown_for = func(id: StringName) -> float: return 4.0 if id == &"fireball" else 0.0
+	c.copy_share = 0.5
+	var rec := {"created": [], "blocked": 0}
+	c.spell_created.connect(func(spell: Dictionary) -> void: (rec["created"] as Array).append(spell["id"]))
+	c.cast_blocked.connect(func(_spell: Dictionary) -> void: rec["blocked"] += 1)
+	_keys(c, [&"rune_1", &"rune_2", &"rune_3", &"spell_cast"]) # Fire, Ground, Light
+	check(_id(c.hands[0]) == &"carbon_copy", "Fire, Ground, Light makes Carbon Copy")
+	_act(c, &"spell_cast")
+	check(rec["blocked"] == 1 and rec["created"].is_empty(), "with nothing cast yet there is nothing to copy")
+	_keys(c, [&"rune_1", &"rune_1", &"rune_1", &"spell_cast", &"spell_cast"]) # cast Fireball
+	_keys(c, [&"rune_1", &"rune_2", &"rune_3", &"spell_cast", &"spell_cast"]) # Carbon Copy
+	check(rec["created"] == [&"fireball", &"fireball"], "it casts the last spell you cast, got %s" % [rec["created"]])
+	near(c.cooldown_left(c.hands[0]), 2.0, 0.02, "on half that spell's cooldown")
+	check(_id(c.resolve(c.hands[0])) == &"fireball", "and shows what it would cast")
+
+
+func test_forge_and_ripple_boost_the_next_spell() -> void:
+	var mods := SpellMods.new()
+	mods.settings = sp
+	mods.on_cast(SpellBook.by_id(&"forge"))
+	mods.on_cast(SpellBook.by_id(&"updraft"))
+	check(mods.forge_ready, "Forge waits through a spell that deals no damage")
+	mods.on_cast(SpellBook.by_id(&"sunlance"))
+	check(is_equal_approx(mods.power(&"sunlance"), sp.forge_bonus) and not mods.forge_ready, "the next damaging spell takes it")
+	mods.on_cast(SpellBook.by_id(&"sunlance"))
+	check(is_equal_approx(mods.power(&"sunlance"), 1.0), "only once")
+	mods.on_cast(SpellBook.by_id(&"ripple"))
+	mods.on_cast(SpellBook.by_id(&"sunlance"))
+	check(mods.ripple_ready, "Ripple waits through a spell that hits no area")
+	mods.on_cast(SpellBook.by_id(&"quake"))
+	check(is_equal_approx(mods.area(&"quake"), sp.ripple_bonus) and not mods.ripple_ready, "the next area spell grows")
+	# In the world: a Quake reaches an enemy past its normal radius.
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.add_at(Vector3(0, 0, -(sp.quake_radius + 2.0)))
+	var combat := _combat(swarm)
+	_cast(combat, &"ripple")
+	_cast(combat, &"forge")
+	_cast(combat, &"quake")
+	input.cast(&"quake")
+	await _tick(3)
+	check(swarm.kills == 1, "Ripple's Quake reaches the enemy %.0f m away" % (sp.quake_radius + 2.0))
+
+
+func test_sunflare_stuns_nearby() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.add_at(Vector3(0, 0, -1)) # 0: touching distance
+	swarm.add_at(Vector3(0, 0, -4)) # 1
+	swarm.add_at(Vector3(0, 0, -30)) # 2: far
+	var combat := _combat(swarm)
+	_cast(combat, &"sunflare")
+	check(swarm.is_stunned(0) and swarm.is_stunned(1) and not swarm.is_stunned(2), "enemies near you are stunned")
+	var at := swarm.position_of(1)
+	await _seconds(sp.sunflare_stun - 0.2)
+	check(swarm.position_of(1).distance_to(at) < 0.1, "they don't move")
+	check(swarm.touches == 0, "and can't hurt you")
+	await _seconds(0.4)
+	check(not swarm.is_stunned(1), "for %.0f s" % sp.sunflare_stun)
+
+
+func test_firestorm_hurts_more_the_faster_you_go() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	sp.firestorm_dps = 0.0 # only speed counts
+	for k in 10:
+		swarm.add_at(Vector3(3.0, 0, -float(k) * 2.0))
+	var combat := _combat(swarm)
+	_cast(combat, &"firestorm")
+	await _seconds(0.5)
+	check(_hurt_count(swarm, 1000.0) == 0, "standing still it does nothing with no base damage")
+	input.move = Vector2(0, 1)
+	input.sprint = true
+	await _seconds(1.5)
+	check(_hurt_count(swarm, 1000.0) >= 5, "running past enemies burns them, %d burned" % _hurt_count(swarm, 1000.0))
+	await _seconds(sp.firestorm_duration)
+	check(combat.areas.effect_count(&"firestorm") == 0, "it ends")
+
+
+func test_magic_missile_homes_in() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.add_at(Vector3(10, 0, 4)) # off to the side: the missiles must turn
+	var passives := _passives(swarm, _combat(swarm))
+	var rec := {"fired": 0}
+	passives.missiles_fired.connect(func(n: int) -> void: rec["fired"] += n)
+	player.passives = [&"magic_missile"]
+	await _seconds(2.0)
+	check(int(rec["fired"]) == sp.missile_count, "a volley of %d missiles should fly" % sp.missile_count)
+	check(swarm.kills == 1, "and find the enemy")
+
+
+func test_sand_blast_makes_enemies_flee() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.health = 500.0
+	swarm.add_at(Vector3(0, 0, -3))
+	swarm.add_at(Vector3(0, 0, 4)) # behind you
+	var combat := _combat(swarm)
+	_cast(combat, &"sand_blast")
+	check(swarm.is_fleeing(0) and not swarm.is_fleeing(1), "the enemy in the arc runs away")
+	check(swarm.health_of(0) < 500.0 and is_equal_approx(swarm.health_of(1), 500.0), "and is hurt")
+	await _seconds(1.0)
+	check(swarm.position_of(0).length() > 5.0, "it gets further away, %.1f m" % swarm.position_of(0).length())
+	check(swarm.touches <= 1, "fleeing enemies don't touch you")
+	await _seconds(sp.sandblast_flee)
+	check(not swarm.is_fleeing(0), "after %.0f s it comes back" % sp.sandblast_flee)
+
+
+func test_healing_spring_heals_you_in_it() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var health := _health()
+	health.health = 40.0
+	var combat := _combat(null, health)
+	var spot := Vector3(0, 0, -8)
+	_aim_at(spot)
+	await _tick(3)
+	_cast(combat, &"healing_spring")
+	await _seconds(0.5)
+	near(health.health, 40.0, 0.01, "no healing outside it")
+	_place(spot)
+	await _seconds(1.0)
+	near(health.health, 40.0 + sp.heal_rate, sp.heal_rate * 0.1, "standing in it heals you")
+
+
+func test_parasite_feeds_then_bursts() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.add_at(Vector3(0, 0, -10)) # host: 30 health, dies to the parasite
+	for i in 4: # off the bolt's line
+		var a := TAU * i / 4.0 + PI * 0.25
+		swarm.add_at(Vector3(0, 0, -10) + Vector3(cos(a), 0, sin(a)) * 1.5)
+	var combat := _combat(swarm)
+	var rec := {"hits": -1}
+	combat.exploded.connect(func(id: StringName, _at: Vector3, hits: int) -> void:
+		if id == &"parasite":
+			rec["hits"] = hits)
+	_aim_at(Vector3(0, 0.6, -10))
+	await _tick(3)
+	_cast(combat, &"parasite")
+	await _seconds(0.4)
+	check(swarm.dot_left(swarm.nearest_index(Vector3(0, 0.6, -10), 0.5), EnemySwarm.Dot.PARASITE) > 0.0, "it takes hold of the enemy")
+	await _seconds(30.0 / sp.parasite_dps + 0.2)
+	check(int(rec["hits"]) == 4 and swarm.kills == 5, "its host dies and it bursts on the rest, hit %d, killed %d" % [rec["hits"], swarm.kills])
+
+
+func test_storm_strikes_enemies_and_you() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var combat := _combat(_swarm())
+	var rec := {"strikes": 0}
+	combat.areas.struck.connect(func(_id: StringName, _at: Vector3, _hits: int) -> void: rec["strikes"] += 1)
+	sp.storm_duration = 1.0
+	_cast(combat, &"storm")
+	await _tick(2)
+	check(hspeed() >= sp.storm_burst - 0.5, "with no enemies under it, lightning hits you: a burst of speed, %.1f m/s" % hspeed())
+	_place(Vector3(40, 0, 0)) # out from under it
+	var swarm := combat.swarm
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	_grid(swarm, Vector3(0, 0, -3))
+	await _seconds(0.9)
+	check(int(rec["strikes"]) >= 3, "strikes keep coming, %d" % rec["strikes"])
+	check(_hurt_count(swarm, 1000.0) >= 1 and hspeed() < 1.0, "on the enemies, now you are out from under it")
+
+
+func test_rip_current_stays_until_recast() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	var center := Vector3(0, 0, -12)
+	for i in 6:
+		var a := TAU * i / 6.0
+		swarm.add_at(center + Vector3(cos(a), 0, sin(a)) * 5.0)
 	var combat := _combat(swarm)
 	_aim_at(center)
 	await _tick(3)
-	combat.cast(SpellBook.by_id(&"undertow"))
-	await _seconds(1.5)
-	var total := 0.0
+	_cast(combat, &"rip_current")
+	await _seconds(5.0)
+	var close := 0
 	for i in swarm.count:
-		total += Vector2(swarm.position_of(i).x - center.x, swarm.position_of(i).z - center.z).length()
-	check(total / swarm.count < 3.0, "the whirlpool should drag enemies to its middle, average %.1f m out" % (total / swarm.count))
-	check(_lowest_health(swarm) < 1000.0 - sp.undertow_dps, "and hurt them, lowest health %.0f" % _lowest_health(swarm))
+		if swarm.position_of(i).distance_to(center) < 3.0:
+			close += 1
+	check(close == 6, "it pulls enemies in, %d are close" % close)
+	check(_lowest_health(swarm) < swarm.settings.health, "and hurts them")
+	await _seconds(5.0)
+	check(combat.areas.effect_count(&"rip_current") == 1, "it is still there after 10 s")
+	_aim_at(Vector3(10, 0, -10))
+	await _tick(3)
+	_cast(combat, &"rip_current")
+	await _tick(2)
+	check(combat.areas.effect_count(&"rip_current") == 1, "casting another replaces it")
 
 
-func test_crystal_sentry_shoots_nearest() -> void:
+func test_lightrail_boosts_slides() -> void:
 	_floor()
-	_place(Vector3.ZERO)
+	_place(Vector3(0, 0, 30))
 	await _settle()
-	var swarm := _swarm()
-	swarm.settings.speed = 0.01
-	swarm.add_at(Vector3(0, 0, -10))
-	swarm.add_at(Vector3(5, 0, -9))
-	swarm.add_at(Vector3(-5, 0, -9))
-	var combat := _combat(swarm)
-	sp.sentry_duration = 2.5
-	var shots := {"n": 0}
-	combat.sentry_fired.connect(func(_a: Vector3, _b: Vector3) -> void: shots["n"] += 1)
-	combat.cast(SpellBook.by_id(&"crystal_sentry"))
-	check(combat.sentry_count() == 1, "a sentry should be planted")
-	await _seconds(2.2)
-	check(int(shots["n"]) >= 5, "it should keep firing, fired %d" % shots["n"])
-	check(swarm.kills >= 2, "and kill enemies in range, killed %d" % swarm.kills)
-	await _seconds(0.6)
-	check(combat.sentry_count() == 0, "it should crumble after %.1f s" % sp.sentry_duration)
-
-
-func test_radiant_aura_burns_and_grows() -> void:
-	_floor()
-	_place(Vector3.ZERO)
-	await _settle()
-	var swarm := _swarm()
-	swarm.settings.speed = 0.01
-	swarm.settings.health = 1000.0
-	swarm.add_at(Vector3(0, 0, -2)) # 0: inside the still aura
-	swarm.add_at(Vector3(0, 0, 5)) # 1: outside it
-	var passives := _passives(swarm, _combat(swarm))
-	player.passives = [&"radiant_aura"]
-	near(passives.aura_radius(), sp.aura_radius_still, 0.01, "aura radius standing still")
-	await _seconds(1.0)
-	check(swarm.health_of(0) < 1000.0 - sp.aura_dps * 0.8, "the near enemy should burn, health %.0f" % swarm.health_of(0))
-	check(is_equal_approx(swarm.health_of(1), 1000.0), "the far one should not")
-	input.move = Vector2(0, 1)
-	input.sprint = true
-	await _seconds(0.5)
-	check(passives.aura_radius() > sp.aura_radius_still + 1.5, "the aura should grow with speed, %.1f m" % passives.aura_radius())
-
-
-func test_kindled_souls_chain() -> void:
-	_floor()
-	_place(Vector3.ZERO)
-	await _settle()
-	var swarm := _swarm()
-	swarm.settings.speed = 0.01
-	swarm.settings.health = 20.0
-	var passives := _passives(swarm, _combat(swarm))
-	var bursts := {"n": 0}
-	passives.soul_burst.connect(func(_at: Vector3, _hits: int) -> void: bursts["n"] += 1)
-	# Passive off: one kill is one kill.
-	_grid(swarm, Vector3(-10, 0, -10))
-	swarm.damage_sphere(Vector3(-10, 0.6, -10), 0.3, 1000.0)
-	await _seconds(0.5)
-	check(swarm.kills == 1, "without Kindled Souls a kill should stay one kill, %d died" % swarm.kills)
-	# Passive on: the kill explodes and takes the crowd with it.
-	player.passives = [&"kindled_souls"]
-	_grid(swarm, Vector3(10, 0, -10))
-	swarm.damage_sphere(Vector3(10, 0.6, -10), 0.3, 1000.0)
-	await _seconds(1.5)
-	check(swarm.kills == 10, "the kill should set off a chain through the second crowd, %d died in all" % swarm.kills)
-	check(int(bursts["n"]) == 9, "every kill with the passive on should explode, %d did" % bursts["n"])
-
-
-func test_slipstream_keeps_slide_speed() -> void:
-	_floor()
-	_place(Vector3(0, 0, 20))
-	await _settle()
-	var swarm := _swarm()
-	swarm.settings.speed = 0.01
-	swarm.settings.health = 1000.0
-	swarm.add_at(Vector3(0.6, 0.0, 6.0)) # just off the slide's line
-	_passives(swarm, _combat(swarm))
-	player.passives = [&"slipstream"]
+	var combat := _combat(null)
+	_cast(combat, &"lightrail")
 	input.move = Vector2(0, 1)
 	await _seconds(0.6)
 	input.crouch = true
 	await _tick(3)
-	var sliding := hspeed()
-	check(player.state == Player.State.SLIDE, "should be sliding")
-	await _seconds(1.2)
-	check(player.state == Player.State.SLIDE and hspeed() > sliding - 0.2,
-		"a slide on flat ground should keep its speed: %.2f -> %.2f" % [sliding, hspeed()])
-	check(swarm.health_of(0) < 1000.0, "the slide should plow through the enemy in its way")
-	check(absf(swarm.position_of(0).x) > 1.0, "and knock it aside, x = %.2f" % swarm.position_of(0).x)
-	# No cooldown on the slide boost: stand up and slide again right away.
-	input.crouch = false
-	_place(Vector3(0, 0, 20))
-	await _settle()
+	var start := hspeed()
+	check(player.state == Player.State.SLIDE, "sliding onto the rail")
 	await _seconds(0.6)
-	input.crouch = true
-	await _tick(2)
-	var first := hspeed()
-	input.crouch = false
-	await _tick(2)
-	input.crouch = true
-	await _tick(2)
-	check(hspeed() > first + s.slide_boost * 0.8 or hspeed() >= s.slide_boost_max_speed - 0.1,
-		"a second slide straight away should be boosted too: %.2f -> %.2f" % [first, hspeed()])
+	check(combat.areas.rail_seconds_ridden() > 0.4, "riding the rail")
+	check(hspeed() > start + 5.0, "it speeds the slide up: %.1f -> %.1f m/s" % [start, hspeed()])
 
 
-func test_mirage_extra_blink_and_decoy() -> void:
+func test_poison_cloud_poisons_around_you() -> void:
 	_floor()
-	var swarm := _swarm()
-	_passives(swarm, _combat(swarm))
-	player.passives = [&"mirage"]
 	_place(Vector3.ZERO)
 	await _settle()
-	check(player.max_blink_charges() == s.blink_charges + 1, "Mirage should add a blink charge")
-	check(is_equal_approx(player.blink_charges, float(s.blink_charges + 1)), "and fill it, have %.2f" % player.blink_charges)
-	swarm.add_at(Vector3(8, 0, 0))
-	input.press(&"blink")
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	swarm.settings.health = 1000.0
+	swarm.add_at(Vector3(0, 0, -4))
+	swarm.add_at(Vector3(0, 0, -30))
+	var combat := _combat(swarm)
+	_cast(combat, &"poison_cloud")
+	check(swarm.dot_left(0, EnemySwarm.Dot.POISON) > 0.0 and swarm.dot_left(1, EnemySwarm.Dot.POISON) == 0.0,
+		"enemies in range are poisoned at once")
+	await _seconds(2.0)
+	near(swarm.health_of(0), 1000.0 - sp.poison_dps * 2.0, 1.0, "and lose health over time")
+	check(is_equal_approx(swarm.health_of(1), 1000.0), "the far one is not")
+
+
+func test_recall_tower_warps_you_back() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var combat := _combat(null)
+	var c := _crafter(SpellCrafter.Scheme.KEYS)
+	c.kit = [GROUND, LIGHT, DARK, AIR]
+	c.cooldown_for = func(_id: StringName) -> float: return 4.0
+	c.can_cast = func(spell: Dictionary) -> bool: return player.can_cast_spell(spell["id"])
+	c.is_pending = combat.is_pending
+	c.spell_created.connect(combat.cast)
+	combat.areas.two_click_ended.connect(c.two_click_ended)
+	var tower := Vector3(0, 0, -10)
+	_aim_at(tower)
+	await _tick(3)
+	_keys(c, [&"rune_1", &"rune_2", &"rune_3", &"spell_cast"]) # Ground, Light, Dark
+	check(_id(c.hands[0]) == &"recall_tower", "Ground, Light, Dark makes Recall Tower")
+	_act(c, &"spell_cast")
+	check(combat.is_pending(&"recall_tower") and c.cooldown_left(c.hands[0]) == 0.0, "the tower stands; no cooldown yet")
+	_place(Vector3(20, 0, 10), 90.0)
+	input.move = Vector2(0, 1)
+	await _seconds(0.8)
+	var speed := hspeed()
+	_aim_at(Vector3(0, 30, 0)) # the second click needs no target
 	await _tick(2)
-	if not check(swarm.decoy != null, "a blink should leave a decoy"):
-		return
-	check(swarm.goal_position().distance_to(Vector3.ZERO) < 0.5, "enemies should head for the decoy where the blink began")
-	await _seconds(1.5)
-	var p := swarm.position_of(0)
-	check(p.x < 6.5 and absf(p.z) < 1.5, "the enemy should walk toward the decoy, not you, at %s" % p)
-	await _seconds(sp.mirage_decoy_time - 1.3)
-	check(swarm.decoy == null, "the decoy should fade after %.1f s" % sp.mirage_decoy_time)
+	_act(c, &"spell_cast")
+	await _tick(2)
+	check(Vector2(player.global_position.x, player.global_position.z).distance_to(Vector2(0, -10)) < 1.5,
+		"cast again to warp to the tower, at %s" % player.global_position)
+	check(hspeed() > speed - 1.5, "keeping your speed, %.1f of %.1f" % [hspeed(), speed])
+	check(not combat.is_pending(&"recall_tower") and combat.areas.effect_count(&"recall_tower") == 0, "which destroys it")
+	near(c.cooldown_left(c.hands[0]), 4.0, 0.1, "and the cooldown starts then")
+
+
+func test_void_form_untouchable_and_lost() -> void:
+	_floor()
+	_place(Vector3.ZERO)
+	await _settle()
+	var swarm := _swarm()
+	for i in 6:
+		var a := TAU * i / 6.0
+		swarm.add_at(Vector3(cos(a), 0.0, sin(a)) * 1.2)
+	var combat := _combat(swarm)
+	_cast(combat, &"void_form")
+	check(player.untouchable and swarm.is_wandering(), "you turn ethereal and enemies lose track of you")
+	await _seconds(sp.void_duration - 0.2)
+	check(swarm.touches == 0, "nothing touches you")
+	await _seconds(0.4)
+	check(not player.untouchable and not swarm.is_wandering(), "for %.0f s" % sp.void_duration)
+
+
+func test_scalding_wake_burns_chasers() -> void:
+	_floor()
+	_place(Vector3(0, 0, 30))
+	await _settle()
+	var swarm := _swarm()
+	swarm.settings.speed = 0.01
+	var passives := _passives(swarm, _combat(swarm))
+	player.passives = [&"scalding_wake"]
+	input.move = Vector2(0, 1)
+	await _seconds(1.0)
+	check(passives.wake_count() == 0, "no steam without sprinting")
+	input.sprint = true
+	await _seconds(1.0)
+	check(passives.wake_count() > 5, "sprinting leaves a trail of steam, %d puffs" % passives.wake_count())
+	swarm.add_at(player.global_position + Vector3(0, 0, 5)) # on the trail behind you
+	await _seconds(0.5)
+	check(swarm.health_of(0) < swarm.settings.health, "and it burns enemies on it")

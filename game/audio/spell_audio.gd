@@ -4,9 +4,10 @@ extends Node
 ## per press (pitched by kit slot), a buzz when a code fizzles or an aimed
 ## spell has nothing to aim at, a whoosh or swell when a spell is created,
 ## soft ticks for the menus, and a sound for every spell: zaps, explosions,
-## thumps, a rush of wind (Updraft, Meteor Dive, Undertow), a hiss (Steam
-## Jet), splashes (Tidal Wave, Quagmire), crystal chimes and pings (Crystal
-## Sentry), and smaller bursts for Kindled Souls and Mirage's decoys.
+## thumps, a rush of wind (Updraft, Meteor Dive, the cone spells, Tornado), a
+## hiss (Steam Jet), splashes (Tidal Wave, pools, Splash Aura), and pings for
+## Starfall's stars and Storm's strikes. Spells without one of their own get
+## a cast swell.
 
 const RATE := 22050
 ## Semitones for kit slots 1 to 4, so codes play little tunes.
@@ -36,7 +37,6 @@ func _ready() -> void:
 	_add("whoosh", _make_whoosh(), 2, -7.0)
 	_add("hiss", _make_hiss(), 1, -11.0)
 	_add("splash", _make_splash(), 2, -7.0)
-	_add("soul", _make_boom(), 4, -14.0)
 	_add("ping", _make_tick(), 3, -18.0)
 	crafter.rune_entered.connect(func(slot: int) -> void:
 		_play("rune", 1.0, pow(2.0, SLOT_STEPS[slot % SLOT_STEPS.size()] / 12.0)))
@@ -67,16 +67,24 @@ func _ready() -> void:
 		combat.exploded.connect(_on_exploded)
 		combat.wave_launched.connect(func(_at: Vector3) -> void: _play("splash", 1.0, 1.0))
 		combat.wave_broke.connect(func(_at: Vector3) -> void: _play("splash", 0.6, 0.75))
-		combat.pool_placed.connect(func(id: StringName, _at: Vector3) -> void:
-			if id == &"undertow":
-				_play("whoosh", 0.8, 0.5)
+		combat.bolt_chained.connect(func(_hits: int) -> void: _play("zap", 1.0, 1.4))
+		combat.swept.connect(func(_id: StringName, _hits: int) -> void: _play("whoosh", 0.8, 1.6))
+		combat.projectile_landed.connect(func(_id: StringName, _at: Vector3, _hits: int) -> void: _play("splash", 0.7, 1.4))
+		combat.areas.placed.connect(func(id: StringName, _at: Vector3) -> void:
+			if id == &"rip_current" or id == &"quicksand" or id == &"geyser":
+				_play("splash", 0.9, 0.55)
 			else:
-				_play("splash", 0.9, 0.55))
-		combat.sentry_planted.connect(func(_at: Vector3) -> void: _play("ready", 0.8, 1.5))
-		combat.sentry_fired.connect(func(_a: Vector3, _b: Vector3) -> void: _play("ping", 1.0, _rng.randf_range(1.9, 2.2)))
+				_play("thump", 0.6, 1.3))
+		combat.areas.struck.connect(func(_id: StringName, _at: Vector3, _hits: int) -> void:
+			_play("ping", 1.0, _rng.randf_range(1.6, 2.2)))
+		combat.areas.depths_rose.connect(func(_at: Vector3, _eaten: int) -> void: _play("thump", 1.0, 0.45))
+		combat.areas.crush_smashed.connect(func(_hits: int) -> void: _play("thump", 1.0, 0.7))
+		combat.areas.recalled.connect(func(_to: Vector3) -> void: _play("teleport", 1.0, 0.8))
+	player.roll_started.connect(func(_d: Vector3) -> void: _play("thump", 0.8, 0.6))
 	if passives:
-		passives.soul_burst.connect(func(_at: Vector3, _hits: int) -> void: _play("soul", 1.0, _rng.randf_range(1.4, 1.8)))
-		passives.decoy_spawned.connect(func(_at: Vector3) -> void: _play("teleport", 0.6, 1.6))
+		passives.tornado_started.connect(func() -> void: _play("whoosh", 0.7, 1.3))
+		passives.splashed.connect(func(_hits: int) -> void: _play("splash", 0.6, 1.2))
+		passives.missiles_fired.connect(func(_n: int) -> void: _play("zap", 0.6, 2.6))
 
 
 func _exit_tree() -> void:
@@ -88,8 +96,7 @@ func _exit_tree() -> void:
 ## get one here when cast.
 const OWN_SOUNDS: Array[StringName] = [
 	&"void_tether", &"eclipse_step", &"quake", &"updraft", &"blast_jump", &"steam_jet",
-	&"meteor_dive", &"stone_spring", &"burrow", &"flash_step",
-	&"tidal_wave", &"quagmire", &"undertow", &"crystal_sentry",
+	&"meteor_dive", &"stone_spring", &"burrow", &"flash_step", &"tidal_wave", &"rolling_boulder",
 ]
 
 

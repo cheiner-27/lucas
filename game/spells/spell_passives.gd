@@ -1,171 +1,259 @@
 class_name SpellPassives
-extends Node3D
+extends SpellNode
 ## What each passive does in the world while it is on (several can be on at
-## once with the hotbar):
-## - Radiant Aura burns enemies near you, in a ring that grows with your speed.
-## - Kindled Souls makes every enemy you kill explode a moment later, so
-##   crowds go up in chains.
-## - Slipstream's slides knock enemies aside (its slide physics are Player's).
-## - Mirage leaves a decoy where each blink starts, and enemies chase the
-##   decoy for a while (its extra blink charge is Player's).
+## once with the hotbar). The movement passives (Radiant Aura, Body Surf,
+## Afterimage, Steadfast) change how you move, in Player; Steadfast's damage
+## bonus is SpellMods'. The rest are here:
+## - Life Drain hurts enemies near you and heals you for a share of it, up to
+##   drain_heal_cap a second.
+## - Tornado: every so often a tornado circles you for a while, hurting
+##   enemies it touches and throwing them away from you.
+## - Diamond Skin: an enemy that reaches you is knocked back and hurt, harder
+##   the faster you go, instead of hurting you (the swarm does the knock).
+## - Splash Aura: every so often a splash knocks nearby enemies back.
+## - Magic Missile: every so often a few homing missiles fly at enemies.
+## - Scalding Wake: sprinting leaves puffs of steam that burn enemies.
+## - Haste: every spell you cast adds a stack that cuts cooldowns for a
+##   while (cooldown_scale, which the crafter reads).
 
-signal soul_burst(at: Vector3, hits: int)
-signal decoy_spawned(at: Vector3)
+signal tornado_started
+signal splashed(hits: int)
+signal missiles_fired(count: int)
+signal missile_hit(at: Vector3)
 
 const AURA := Color(1.0, 0.62, 0.3)
-const SOUL := Color(1.0, 0.42, 0.55)
+const DRAIN := Color(0.55, 0.2, 0.9)
+const WIND := Color(0.75, 1.0, 0.9)
 const SPLASH := Color(0.45, 0.8, 1.0)
-const DECOY := Color(0.55, 0.85, 1.0)
-## Most kill explosions set off per physics tick, so a huge chain spreads
-## over a few ticks instead of landing in one.
-const SOULS_PER_TICK := 12
+const MISSILE := Color(1.0, 0.6, 0.9)
 
-var player: Player
-var fx: SpellFx
-## Optional: without a swarm only the looks happen.
-var swarm: EnemySwarm
-var settings: SpellSettings
-
-## Kills waiting to explode. Each: {"at", "wait"}.
-var _souls: Array[Dictionary] = []
-## Each: {"node", "material", "age"}.
-var _decoys: Array[Dictionary] = []
-var _aura: MeshInstance3D
-var _aura_mat: StandardMaterial3D
-var _splash := 0.0
-var _time := 0.0
+## Each: {"node", "age", "angle"}.
+var _tornadoes: Array[Dictionary] = []
+## Each: {"node", "dir", "age"}.
+var _missiles: Array[Dictionary] = []
+## Steam left behind. Each: {"at", "age"}.
+var _wake: Array[Dictionary] = []
+## When each Haste stack runs out (seconds on _clock).
+var _haste: Array[float] = []
+var _tornado_wait := 0.0
+var _splash_wait := 0.0
+var _missile_wait := 0.0
+var _wake_gap := 0.0
+var _clock := 0.0
+var _ring: MeshInstance3D
+var _ring_mat: StandardMaterial3D
 
 
 func _ready() -> void:
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.92
-	ring.outer_radius = 1.0
-	ring.rings = 48
-	ring.ring_segments = 6
-	_aura_mat = SpellFx.glow(AURA, 0.55)
-	_aura = MeshInstance3D.new()
-	_aura.mesh = ring
-	_aura.material_override = _aura_mat
-	_aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_aura.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_aura.visible = false
-	add_child(_aura)
-	if swarm:
-		swarm.enemy_died.connect(_on_enemy_died)
-	player.blink_started.connect(_on_blink_started)
+	super()
+	_ring_mat = SpellFx.glow(DRAIN, 0.4)
+	_ring = _mesh(_torus(0.92, 1.0), _ring_mat)
+	_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_ring.visible = false
+	add_child(_ring)
 
 
-## How far Radiant Aura reaches right now.
-func aura_radius() -> float:
-	var t := clampf(player.horizontal_velocity().length() / settings.aura_full_speed, 0.0, 1.0)
-	return lerpf(settings.aura_radius_still, settings.aura_radius_fast, t)
+## main.gd connects the crafter's spell_created here: each cast adds a Haste
+## stack while Haste is on.
+func on_cast(_spell: Dictionary) -> void:
+	if player.has_passive(&"haste"):
+		_haste.append(_clock + settings.haste_stack_time)
+
+
+func haste_stacks() -> int:
+	return _haste.size()
+
+
+## Every cooldown is multiplied by this as it starts.
+func cooldown_scale() -> float:
+	if not player.has_passive(&"haste"):
+		return 1.0
+	return 1.0 - minf(_haste.size() * settings.haste_per_cast, settings.haste_max)
 
 
 func _physics_process(delta: float) -> void:
-	_time += delta
-	if player.has_passive(&"radiant_aura") and swarm:
-		swarm.burn(player.global_position + Vector3.UP * 0.6, aura_radius(), settings.aura_dps, delta)
-	if player.has_passive(&"slipstream") and player.state == Player.State.SLIDE:
-		if swarm:
-			swarm.damage_sphere(player.global_position + Vector3.UP * 0.5, settings.slip_radius,
-				settings.slip_dps * delta, settings.slip_knockback, 3.0)
-		_splash -= delta
-		if _splash <= 0.0:
-			_splash = 0.06
-			fx.burst_sphere(player.global_position + Vector3.UP * 0.15, SPLASH, 0.2, 0.8, 0.3)
-	_tick_souls(delta)
-	_tick_decoys(delta)
+	super(delta)
+	_clock += delta
+	while not _haste.is_empty() and _haste[0] <= _clock:
+		_haste.pop_front()
+	_tick_drain(delta)
+	_tick_diamond()
+	_tick_tornado(delta)
+	_tick_splash(delta)
+	_tick_missiles(delta)
+	_tick_wake(delta)
 
 
-## The aura ring follows the camera's smoothed body, so it moves every frame.
+## Life Drain's ring follows the camera's smoothed body, so it moves every
+## frame.
 func _process(_delta: float) -> void:
-	_aura.visible = player.has_passive(&"radiant_aura")
-	if not _aura.visible:
+	_ring.visible = player.has_passive(&"life_drain")
+	if not _ring.visible:
 		return
-	var r := aura_radius()
-	_aura.global_position = player.get_global_transform_interpolated().origin + Vector3.UP * 0.08
-	_aura.scale = Vector3(r, 1.0, r) * (1.0 + 0.04 * sin(_time * 9.0))
-	_aura_mat.albedo_color.a = 0.4 + 0.15 * sin(_time * 13.0)
+	var r := settings.drain_radius
+	_ring.global_position = player.get_global_transform_interpolated().origin + Vector3.UP * 0.08
+	_ring.scale = Vector3(r, 1.0, r) * (1.0 + 0.03 * sin(_clock * 6.0))
 
 
-func _on_enemy_died(at: Vector3) -> void:
-	if player.has_passive(&"kindled_souls"):
-		_souls.append({"at": at, "wait": settings.souls_delay})
+# --- Life Drain ----------------------------------------------------------------------
 
-
-## Kills explode after souls_delay. An explosion that kills more queues more,
-## so chains ripple outward instead of happening all at once.
-func _tick_souls(delta: float) -> void:
-	var fired := 0
-	var i := 0
-	while i < _souls.size():
-		var s := _souls[i]
-		s["wait"] = float(s["wait"]) - delta
-		if float(s["wait"]) > 0.0 or fired >= SOULS_PER_TICK:
-			i += 1
-			continue
-		_souls.remove_at(i)
-		fired += 1
-		var at: Vector3 = s["at"]
-		var hits := 0
-		if swarm:
-			hits = swarm.damage_sphere(at + Vector3.UP * 0.5, settings.souls_radius, settings.souls_damage, 6.0, 3.0)
-		fx.burst_sphere(at + Vector3.UP * 0.6, SOUL, 0.2, settings.souls_radius, 0.3)
-		soul_burst.emit(at, hits)
-
-
-func pending_souls() -> int:
-	return _souls.size()
-
-
-## Mirage: a decoy appears where the blink began.
-func _on_blink_started(_direction: Vector3) -> void:
-	if not player.has_passive(&"mirage"):
+func _tick_drain(delta: float) -> void:
+	if not player.has_passive(&"life_drain") or swarm == null:
 		return
-	var at := player.global_position
-	# See-through but not glowing, so it stands out against a bright sky.
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(DECOY, 0.6)
+	var dps := settings.drain_dps * mods.power(&"life_drain")
+	var hits := _burn(&"life_drain", _body(), settings.drain_radius, dps, delta)
+	if health and hits > 0:
+		health.heal(minf(hits * dps * delta * settings.drain_heal_share, settings.drain_heal_cap * delta))
+
+
+# --- Diamond Skin --------------------------------------------------------------------
+
+func _tick_diamond() -> void:
+	if swarm == null:
+		return
+	if not player.has_passive(&"diamond_skin"):
+		swarm.repel_speed = 0.0
+		return
+	var speed := player.velocity.length()
+	swarm.repel_speed = settings.diamond_knockback
+	swarm.repel_damage = (settings.diamond_min_damage + settings.diamond_damage_per_speed * speed) * mods.power(&"diamond_skin")
+
+
+# --- Tornado -------------------------------------------------------------------------
+
+func _tick_tornado(delta: float) -> void:
+	if player.has_passive(&"tornado"):
+		_tornado_wait -= delta
+		if _tornado_wait <= 0.0:
+			_tornado_wait = settings.tornado_interval
+			_spawn_tornado()
+	for i in range(_tornadoes.size() - 1, -1, -1):
+		var t := _tornadoes[i]
+		t["age"] = float(t["age"]) + delta
+		t["angle"] = float(t["angle"]) + settings.tornado_turns * TAU * delta
+		var angle := float(t["angle"])
+		var at := player.global_position + Vector3(cos(angle), 0.0, sin(angle)) * settings.tornado_orbit
+		var node: Node3D = t["node"]
+		node.global_position = at
+		node.rotation.y = float(t["age"]) * 9.0
+		_tornado_hits(at, delta)
+		if float(t["age"]) >= settings.tornado_duration:
+			node.queue_free()
+			_tornadoes.remove_at(i)
+
+
+func _spawn_tornado() -> void:
 	var node := Node3D.new()
-	var body := CapsuleMesh.new()
-	body.radius = 0.35
-	body.height = 1.6
-	var torso := MeshInstance3D.new()
-	torso.mesh = body
-	torso.material_override = mat
-	torso.position = Vector3.UP * 0.8
-	node.add_child(torso)
-	var hat := CylinderMesh.new()
-	hat.top_radius = 0.0
-	hat.bottom_radius = 0.42
-	hat.height = 0.6
-	var cone := MeshInstance3D.new()
-	cone.mesh = hat
-	cone.material_override = mat
-	cone.position = Vector3.UP * 1.85
-	node.add_child(cone)
+	for k in 4:
+		var ring := _mesh(_torus(0.85, 1.0), SpellFx.glow(WIND, 0.5))
+		var r := settings.tornado_radius * (0.5 + 0.25 * k)
+		ring.scale = Vector3(r, 1.0, r)
+		ring.position = Vector3.UP * (0.3 + 0.8 * k)
+		node.add_child(ring)
 	add_child(node)
-	node.global_position = at
+	node.global_position = player.global_position
 	node.reset_physics_interpolation()
-	_decoys.append({"node": node, "material": mat, "age": 0.0})
+	_tornadoes.append({"node": node, "age": 0.0, "angle": player.look_yaw})
+	tornado_started.emit()
+
+
+func _tornado_hits(at: Vector3, delta: float) -> void:
+	if swarm == null:
+		return
+	var hits := swarm.query_sphere(at + Vector3.UP * 0.6, settings.tornado_radius)
+	_knock_away(hits, player.global_position, settings.tornado_push, 4.0)
+	_hurt_each(&"tornado", hits, settings.tornado_dps * mods.power(&"tornado") * delta)
+
+
+func tornado_count() -> int:
+	return _tornadoes.size()
+
+
+# --- Splash Aura ---------------------------------------------------------------------
+
+func _tick_splash(delta: float) -> void:
+	if not player.has_passive(&"splash_aura"):
+		_splash_wait = 0.0
+		return
+	_splash_wait -= delta
+	if _splash_wait > 0.0:
+		return
+	_splash_wait = settings.splash_interval
+	var hits := PackedInt32Array()
 	if swarm:
-		swarm.set_decoy(node, settings.mirage_decoy_time)
-	fx.burst_sphere(at + Vector3.UP * 0.9, DECOY, 0.3, 1.4, 0.3)
-	decoy_spawned.emit(at)
+		hits = swarm.query_sphere(_body(), settings.splash_radius)
+		_knock_away(hits, player.global_position, settings.splash_knockback, 3.0)
+	fx.burst_ring(player.global_position + Vector3.UP * 0.1, SPLASH, 0.5, settings.splash_radius, 0.4)
+	splashed.emit(hits.size())
 
 
-func _tick_decoys(delta: float) -> void:
-	for i in range(_decoys.size() - 1, -1, -1):
-		var d := _decoys[i]
-		var age := float(d["age"]) + delta
-		d["age"] = age
-		var life := settings.mirage_decoy_time
-		var mat: StandardMaterial3D = d["material"]
-		# Shimmer, then fade over the last fifth.
-		mat.albedo_color.a = (0.55 + 0.15 * sin(age * 20.0)) * clampf((life - age) / (life * 0.2), 0.0, 1.0)
-		if age >= life:
-			fx.burst_sphere((d["node"] as Node3D).global_position + Vector3.UP * 0.9, DECOY, 0.4, 1.0, 0.25)
-			(d["node"] as Node).queue_free()
-			_decoys.remove_at(i)
+# --- Magic Missile -------------------------------------------------------------------
+
+func _tick_missiles(delta: float) -> void:
+	if player.has_passive(&"magic_missile") and swarm:
+		_missile_wait -= delta
+		if _missile_wait <= 0.0 and swarm.nearest(_body(), settings.missile_range).is_finite():
+			_missile_wait = settings.missile_interval
+			_fire_missiles()
+	for i in range(_missiles.size() - 1, -1, -1):
+		if not _fly_missile(_missiles[i], delta):
+			(_missiles[i]["node"] as Node).queue_free()
+			_missiles.remove_at(i)
+
+
+func _fire_missiles() -> void:
+	var n := settings.missile_count
+	for k in n:
+		var node := _place(_mesh(SpellFx.sphere_mesh(0.15), SpellFx.glow(MISSILE, 0.95)), _body() + Vector3.UP * 0.8)
+		# Fan out upward first, then home in.
+		var dir := Vector3.UP.rotated(Vector3.FORWARD, lerpf(-0.8, 0.8, (k + 0.5) / n)).rotated(Vector3.UP, player.look_yaw)
+		_missiles.append({"node": node, "dir": dir, "age": 0.0})
+	missiles_fired.emit(n)
+
+
+## Steer toward the nearest enemy and hit it. False when it is spent.
+func _fly_missile(m: Dictionary, delta: float) -> bool:
+	var node: Node3D = m["node"]
+	m["age"] = float(m["age"]) + delta
+	var at := node.global_position
+	var target := swarm.nearest(at, settings.missile_range * 1.5) if swarm else Vector3.INF
+	var dir: Vector3 = m["dir"]
+	if target.is_finite():
+		dir = dir.slerp((target - at).normalized(), clampf(settings.missile_turn * delta, 0.0, 1.0)).normalized()
+	m["dir"] = dir
+	var to := at + dir * settings.missile_speed * delta
+	if swarm and swarm.hit_test(to, 0.3):
+		_hit_sphere(&"magic_missile", to, 0.9, settings.missile_damage * mods.power(&"magic_missile"))
+		fx.burst_sphere(to, MISSILE, 0.1, 0.8, 0.2)
+		missile_hit.emit(to)
+		return false
+	node.global_position = to
+	return float(m["age"]) < 4.0 and _ray(at, to).is_empty()
+
+
+func missile_count() -> int:
+	return _missiles.size()
+
+
+# --- Scalding Wake -------------------------------------------------------------------
+
+func _tick_wake(delta: float) -> void:
+	var sprinting := player.sprinting and player.state == Player.State.GROUND
+	if player.has_passive(&"scalding_wake") and sprinting:
+		_wake_gap += player.horizontal_velocity().length() * delta
+		if _wake_gap >= settings.wake_spacing:
+			_wake_gap = 0.0
+			var at := player.global_position + Vector3.UP * 0.5
+			_wake.append({"at": at, "age": 0.0})
+			fx.burst_sphere(at, SpellNode.STEAM, 0.3, settings.wake_radius, settings.wake_life)
+	for i in range(_wake.size() - 1, -1, -1):
+		var w := _wake[i]
+		w["age"] = float(w["age"]) + delta
+		if float(w["age"]) >= settings.wake_life:
+			_wake.remove_at(i)
+			continue
+		_burn(&"scalding_wake", w["at"], settings.wake_radius, settings.wake_dps * mods.power(&"scalding_wake"), delta)
+
+
+func wake_count() -> int:
+	return _wake.size()

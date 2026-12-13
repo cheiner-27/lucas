@@ -98,6 +98,7 @@ func _process(_delta: float) -> void:
 	_overlay.visible = show_click_overlay and not paused and not tuning.visible and not captured and not _gamepad_mode
 	player.input_enabled = not paused and (run == null or run.accepts_input())
 	crafter.enabled = not paused and not tuning.visible
+	crafter.copy_share = player.spell_settings.copy_share
 	player.look_enabled = not crafter.look_locked()
 
 
@@ -238,15 +239,25 @@ func _build_spells() -> void:
 	combat.fx = spell_fx
 	combat.swarm = swarm
 	combat.settings = player.spell_settings
+	combat.health = health
 	add_child(combat)
 	crafter.spell_created.connect(combat.cast)
+	# Crush and Recall Tower: the second click finishes them, and their
+	# cooldown starts when they are over.
+	crafter.is_pending = combat.is_pending
+	combat.areas.two_click_ended.connect(crafter.two_click_ended)
 	passives = SpellPassives.new()
 	passives.process_mode = Node.PROCESS_MODE_PAUSABLE
 	passives.player = player
 	passives.fx = spell_fx
 	passives.swarm = swarm
 	passives.settings = player.spell_settings
+	passives.mods = combat.mods
+	passives.health = health
 	add_child(passives)
+	# Haste: each cast adds a stack, and the stacks cut every cooldown.
+	crafter.spell_created.connect(passives.on_cast)
+	crafter.cooldown_scale = passives.cooldown_scale
 	# Also refreshed every frame in _process; this covers mouse motion that
 	# arrives in the same frame the radial opens.
 	crafter.menu_toggled.connect(func(_open: bool) -> void: player.look_enabled = not crafter.look_locked())

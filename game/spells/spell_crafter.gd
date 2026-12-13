@@ -12,6 +12,14 @@ extends Node
 ##
 ## Casting only reports the spell (spell_created). main.gd forwards it to the
 ## player and to SpellCombat, which carry out the built spells.
+##
+## Three spells change how a cast works here:
+## - Carbon Copy casts the last active spell you cast instead, and its own
+##   cooldown is a share (copy_share) of that spell's.
+## - Crush and Recall Tower take two clicks: the first starts them, the next
+##   finishes them (even during a cooldown), and their cooldown starts once
+##   SpellCombat says they are over (two_click_ended).
+## - Haste cuts every cooldown started while it has stacks (cooldown_scale).
 
 signal rune_entered(slot: int)
 signal fizzled
@@ -77,6 +85,13 @@ var can_cast: Callable
 ## Seconds of cooldown for a spell id. main.gd points it at SpellSettings;
 ## left empty, spells have no cooldown.
 var cooldown_for: Callable
+## Multiplies every cooldown as it starts (Haste). Left empty, 1.
+var cooldown_scale: Callable
+## Returns true while a two-click spell's first cast is waiting for its
+## second (main.gd points it at SpellCombat).
+var is_pending: Callable
+## Carbon Copy's cooldown as a share of the copied spell's.
+var copy_share := 0.5
 ## Degrees of turn per mouse count for the radial. Below 0, the player's
 ## mouse sensitivity is used.
 var radial_sensitivity := -1.0
@@ -97,6 +112,14 @@ var bar: Array[Dictionary] = [{}, {}, {}, {}]
 var selected := 0
 ## Seconds left before each spell id can be cast again.
 var cooldowns: Dictionary = {}
+## The length each running cooldown started at, for the sweep.
+var cooldown_totals: Dictionary = {}
+## The last active spell cast (never Carbon Copy itself), which Carbon Copy
+## casts.
+var last_cast: Dictionary = {}
+## Two-click spells started and not yet over: spell id to the slot spell
+## whose cooldown starts when they are (Carbon Copy, if it cast them).
+var _pending_owner: Dictionary = {}
 ## The mix menu (menu first and keys always live) or the radial is showing.
 var menu_open := false
 ## Radial: the open wheel's center, as an offset from the screen center.
@@ -125,6 +148,7 @@ func _process(delta: float) -> void:
 		cooldowns[id] = float(cooldowns[id]) - delta
 		if cooldowns[id] <= 0.0:
 			cooldowns.erase(id)
+			cooldown_totals.erase(id)
 	if scheme == Scheme.RADIAL and menu_open:
 		_poll_stick()
 
@@ -175,11 +199,21 @@ func ready_spell(hand := 0) -> Dictionary:
 
 ## The spell whose target markers show: the code being typed, or else the
 ## spell ready for left click, or the right hand's if only that one is aimed.
+## Carbon Copy shows the spell it would cast.
 func aim_spell() -> Dictionary:
 	if not code.is_empty():
 		return preview()
-	var left := ready_spell(0)
-	return left if left.is_empty() or SpellBook.is_aimed(left) or not SpellBook.is_aimed(ready_spell(1)) else ready_spell(1)
+	var left := resolve(ready_spell(0))
+	var right := resolve(ready_spell(1))
+	return left if left.is_empty() or SpellBook.is_aimed(left) or not SpellBook.is_aimed(right) else right
+
+
+## The spell a click on `spell` actually casts: the spell itself, or for
+## Carbon Copy the last spell cast ({} if there is none yet).
+func resolve(spell: Dictionary) -> Dictionary:
+	if spell.get("id") == &"carbon_copy":
+		return last_cast
+	return spell
 
 
 ## The ids of the passives switched on.
@@ -196,23 +230,41 @@ func passives_on() -> Array[StringName]:
 
 
 ## A click of `hand` (0 is left click, 1 right click). With a code typed it
-## crafts (see _craft). With none it casts the spell ready in that hand,
-## unless it is still cooling down or an aimed spell has nothing in range.
+## crafts (see _craft). With none it casts the spell ready in that hand
+## (Carbon Copy: the last spell cast), unless it is still cooling down or an
+## aimed spell has nothing in range. A two-click spell waiting for its second
+## click always takes it.
 func create(hand := 0) -> Result:
 	if not code.is_empty():
 		return _craft(hand)
 	var spell := ready_spell(hand)
 	if spell.is_empty():
 		return Result.NONE
+	var cast := resolve(spell)
+	if not cast.is_empty() and is_pending.is_valid() and is_pending.call(cast["id"]):
+		spell_created.emit(cast)
+		return Result.CAST
 	if cooldown_left(spell) > 0.0:
 		cast_cooling.emit(spell)
 		return Result.COOLING
-	if can_cast.is_valid() and not can_cast.call(spell):
+	if cast.is_empty() or (can_cast.is_valid() and not can_cast.call(cast)):
 		cast_blocked.emit(spell)
 		return Result.BLOCKED
-	_start_cooldown(spell)
-	spell_created.emit(spell)
+	if SpellBook.is_two_click(cast):
+		_pending_owner[cast["id"]] = spell
+	else:
+		_start_cooldown(spell, cast)
+	last_cast = cast
+	spell_created.emit(cast)
 	return Result.CAST
+
+
+## A two-click spell is over (finished, or it ran out): its cooldown starts.
+func two_click_ended(spell_id: StringName) -> void:
+	var owner: Dictionary = _pending_owner.get(spell_id, {})
+	_pending_owner.erase(spell_id)
+	if not owner.is_empty():
+		_start_cooldown(owner, SpellBook.by_id(spell_id))
 
 
 ## Confirm the code: its spell goes into a slot (see _keep) and is not cast,
@@ -223,7 +275,7 @@ func _craft(hand: int) -> Result:
 		code_incomplete.emit()
 		return Result.INCOMPLETE
 	var spell := preview()
-	if spell.is_empty():
+	if spell.is_empty(): # every full code makes a spell now; kept for safety
 		fizzle_code = code.duplicate()
 		fizzle_time = 1.0
 		code.clear()
@@ -235,12 +287,19 @@ func _craft(hand: int) -> Result:
 	return Result.CRAFTED
 
 
-func _start_cooldown(spell: Dictionary) -> void:
+## Start `spell`'s cooldown for casting `cast`: the cast spell's cooldown
+## (a share of it for Carbon Copy), cut by Haste.
+func _start_cooldown(spell: Dictionary, cast: Dictionary) -> void:
 	if not cooldown_for.is_valid():
 		return
-	var seconds: float = cooldown_for.call(spell["id"])
+	var seconds: float = cooldown_for.call(cast["id"])
+	if spell["id"] != cast["id"]:
+		seconds *= copy_share
+	if cooldown_scale.is_valid():
+		seconds *= float(cooldown_scale.call())
 	if seconds > 0.0:
 		cooldowns[spell["id"]] = seconds
+		cooldown_totals[spell["id"]] = seconds
 
 
 ## Where a crafted spell goes:
@@ -312,10 +371,8 @@ func cooldown_left(spell: Dictionary) -> float:
 ## 1 just after a cast, falling to 0 when the spell is ready again.
 func cooldown_fraction(spell: Dictionary) -> float:
 	var left := cooldown_left(spell)
-	if left <= 0.0 or not cooldown_for.is_valid():
-		return 0.0
-	var total: float = cooldown_for.call(spell["id"])
-	return clampf(left / total, 0.0, 1.0) if total > 0.0 else 0.0
+	var total := float(cooldown_totals.get(spell.get("id"), 0.0))
+	return clampf(left / total, 0.0, 1.0) if left > 0.0 and total > 0.0 else 0.0
 
 
 ## The radial owns the mouse and right stick, so the camera must not turn.
@@ -362,6 +419,7 @@ func set_loadout(value: Loadout) -> void:
 
 
 func _clear_slots() -> void:
+	last_cast = {}
 	hands = [{}, {}]
 	next_hand = 0
 	passive = {}

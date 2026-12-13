@@ -7,8 +7,9 @@ extends Node3D
 ##
 ## While your code makes an aimed spell, a marker shows where it would go: an
 ## orb where the tether would latch, a ring and a body-height column where
-## the teleport would put you, a ring the size of the blast or pool where
-## Meteor Dive, Quagmire or Undertow would land, and where Burrow comes up.
+## the teleport would put you, a ring the size of the blast or pool where a
+## spell placed on the ground would land (Meteor Dive, Meteor, Quicksand,
+## Crush, Recall Tower...), and where Burrow comes up.
 
 ## The staff's crystal, in camera space (see Viewmodel).
 const STAFF_TIP := Vector3(0.16, -0.03, -0.45)
@@ -29,7 +30,7 @@ var _tether_marker: MeshInstance3D
 var _eclipse_ring: MeshInstance3D
 var _eclipse_column: MeshInstance3D
 var _eclipse_beam: MeshInstance3D
-## The ground ring for Meteor Dive, Quagmire, Undertow and Burrow.
+## The ground ring for spells placed on the ground, and Burrow.
 var _area_ring: MeshInstance3D
 var _area_mat: StandardMaterial3D
 var _trail := 0.0
@@ -141,18 +142,16 @@ func _update_markers() -> void:
 				var height := Player.CROUCH_HEIGHT if bool(target["crouch"]) else Player.STAND_HEIGHT
 				_eclipse_column.global_position = feet + Vector3.UP * height * 0.5
 				_eclipse_column.scale = Vector3(1.0, height / Player.STAND_HEIGHT, 1.0)
-		Player.METEOR_DIVE:
-			var ss := player.spell_settings
-			_show_area(player.ground_target(ss.meteor_range), ss.meteor_radius, spell, pulse)
-		Player.QUAGMIRE:
-			var ss := player.spell_settings
-			_show_area(player.ground_target(ss.quag_range), ss.quag_radius, spell, pulse)
-		Player.UNDERTOW:
-			var ss := player.spell_settings
-			_show_area(player.ground_target(ss.undertow_range), ss.undertow_radius, spell, pulse)
 		Player.BURROW:
 			if player.can_cast_spell(Player.BURROW):
 				_show_area(player.burrow_exit(), player.spell_settings.burrow_radius, spell, pulse)
+		_:
+			# Spells placed on the ground where you aim (Meteor Dive, Meteor,
+			# Quicksand, Crush...).
+			var ss := player.spell_settings
+			var reach := ss.aim_range(spell["id"])
+			if reach > 0.0:
+				_show_area(player.ground_target(reach), ss.aim_radius(spell["id"]), spell, pulse)
 
 
 func _show_area(at: Vector3, radius: float, spell: Dictionary, pulse: float) -> void:

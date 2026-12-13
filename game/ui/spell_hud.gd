@@ -257,7 +257,7 @@ func _draw_ready(c: Vector2) -> void:
 
 
 ## A code typed so far that casts nothing yet: how many presses are left, or
-## that three different elements make nothing. False if it makes a spell.
+## that it makes nothing. False if it makes a spell.
 func _draw_unfinished(c: Vector2) -> bool:
 	var left := SpellBook.CODE_LENGTH - crafter.code.size()
 	if left > 0:
@@ -270,12 +270,18 @@ func _draw_unfinished(c: Vector2) -> bool:
 		return false
 	draw_arc(c, 40.0, 0.0, TAU, 48, Color(RED, 0.6), 2.4, true)
 	_text_center(c.x, c.y + 68.0, "NOTHING", 18, RED, 5)
-	_text_center(c.x, c.y + 86.0, "THREE DIFFERENT ELEMENTS", 12, UiTheme.TEXT, 3)
+	_text_center(c.x, c.y + 86.0, "MAKES NO SPELL", 12, UiTheme.TEXT, 3)
 	return true
 
 
 func _no_target(spell: Dictionary) -> bool:
-	return SpellBook.is_aimed(spell) and crafter.can_cast.is_valid() and not crafter.can_cast.call(spell)
+	var cast := crafter.resolve(spell)
+	return not cast.is_empty() and SpellBook.is_aimed(cast) and not _pending(cast) 		and crafter.can_cast.is_valid() and not crafter.can_cast.call(cast)
+
+
+## A two-click spell waiting for its second click.
+func _pending(cast: Dictionary) -> bool:
+	return not cast.is_empty() and crafter.is_pending.is_valid() and crafter.is_pending.call(cast["id"])
 
 
 ## The words under the ring: which key casts, or which crafts and where the
@@ -283,7 +289,7 @@ func _no_target(spell: Dictionary) -> bool:
 func _cast_how(spell: Dictionary, typing: bool) -> String:
 	var key := _key(&"spell_cast").to_upper()
 	if not typing:
-		return key
+		return _cast_note(spell, key)
 	var two_hands := crafter.loadout == SpellCrafter.Loadout.TWO_HANDS
 	if two_hands:
 		key = "%s / %s" % [key, _key(&"spell_cast_2").to_upper()]
@@ -292,6 +298,19 @@ func _cast_how(spell: Dictionary, typing: bool) -> String:
 	if two_hands:
 		return _two_hands_how(spell, key)
 	return "%s: CRAFT" % key
+
+
+## Under a spell ready to cast: its key, what Carbon Copy would cast, or that
+## a two-click spell is waiting for its second click.
+func _cast_note(spell: Dictionary, key: String) -> String:
+	var cast := crafter.resolve(spell)
+	if cast.is_empty():
+		return "NOTHING CAST YET TO COPY"
+	if _pending(cast):
+		return "%s AGAIN: FINISH %s" % [key, str(cast["name"]).to_upper()]
+	if cast != spell:
+		return "%s: %s" % [key, str(cast["name"]).to_upper()]
+	return key
 
 
 ## Two hands, while typing: where each click would put the spell.
@@ -331,8 +350,9 @@ func _draw_toast(c: Vector2) -> void:
 
 func _draw_mix_menu() -> void:
 	var spells := SpellBook.spells_for_kit(crafter.kit)
-	var row_h := 28.0
-	var rect := Rect2(26.0, size.y * 0.22, 420.0, 170.0 + spells.size() * row_h)
+	# A kit makes 20 spells: rows shrink to fit short screens.
+	var row_h := clampf((size.y * 0.76 - 170.0) / spells.size(), 17.0, 28.0)
+	var rect := Rect2(26.0, size.y * 0.2, 420.0, 170.0 + spells.size() * row_h)
 	draw_style_box(_panel_box, rect)
 	var x := rect.position.x + 20.0
 	var y := rect.position.y + 34.0
@@ -365,7 +385,7 @@ func _draw_mix_status(at: Vector2, failed: bool) -> void:
 	var left := SpellBook.CODE_LENGTH - crafter.code.size()
 	if failed:
 		_text(at + Vector2(0.0, 20.0), "FIZZLE", 20, Color(RED, crafter.fizzle_time), 5)
-		_text(at + Vector2(0.0, 42.0), "three different elements", 13, Color(UiTheme.DIM, crafter.fizzle_time))
+		_text(at + Vector2(0.0, 42.0), "makes no spell", 13, Color(UiTheme.DIM, crafter.fizzle_time))
 	elif not spell.is_empty():
 		_text(at + Vector2(0.0, 20.0), str(spell["name"]), 20, SpellBook.color_of(spell), 5)
 		_text(at + Vector2(0.0, 42.0), "%s   %s: craft" % [SpellBook.tag(spell), _key(&"spell_cast").to_lower()], 13, UiTheme.TEXT)
@@ -375,7 +395,7 @@ func _draw_mix_status(at: Vector2, failed: bool) -> void:
 		_text(at + Vector2(0.0, 30.0), "%d more" % left, 18, UiTheme.TEXT, 4)
 	else:
 		_text(at + Vector2(0.0, 20.0), "NOTHING", 20, RED, 5)
-		_text(at + Vector2(0.0, 42.0), "three different elements", 13, UiTheme.DIM)
+		_text(at + Vector2(0.0, 42.0), "makes no spell", 13, UiTheme.DIM)
 
 
 # --- B. Radial: a wheel per pick, opening further out ---------------------------
@@ -496,8 +516,8 @@ func _draw_code_strip(c: Vector2) -> void:
 
 func _draw_recipe_panel() -> void:
 	var spells := SpellBook.spells_for_kit(crafter.kit)
-	var row_h := 24.0
-	var rect := Rect2(26.0, size.y * 0.24, 360.0, 56.0 + spells.size() * row_h)
+	var row_h := clampf((size.y * 0.72 - 56.0) / spells.size(), 16.0, 24.0)
+	var rect := Rect2(26.0, size.y * 0.2, 360.0, 56.0 + spells.size() * row_h)
 	draw_style_box(_panel_box, rect)
 	_text(rect.position + Vector2(18.0, 28.0), "YOUR SPELLS", 14, UiTheme.CYAN)
 	_text(rect.position + Vector2(140.0, 28.0), "%s crafts" % _key(&"spell_cast").to_lower(), 12, UiTheme.DIM)

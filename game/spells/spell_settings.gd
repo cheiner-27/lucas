@@ -129,69 +129,16 @@ extends Resource
 @export_range(0.5, 15.0, 0.1, "suffix:m") var blast_radius := 4.0
 @export_range(0.0, 40.0, 0.5, "suffix:m/s") var blast_knockback := 10.0
 
-@export_group("Radiant Aura")
-## Damage per second to enemies inside the aura.
-@export_range(0.0, 200.0, 1.0) var aura_dps := 15.0
-@export_range(0.5, 15.0, 0.1, "suffix:m") var aura_radius_still := 3.0
-@export_range(0.5, 20.0, 0.1, "suffix:m") var aura_radius_fast := 7.0
-## Speed at which the aura reaches its full size.
-@export_range(1.0, 50.0, 0.5, "suffix:m/s") var aura_full_speed := 20.0
-
-@export_group("Kindled Souls")
-@export_range(0.0, 300.0, 1.0) var souls_damage := 30.0
-@export_range(0.5, 10.0, 0.1, "suffix:m") var souls_radius := 3.0
-## Pause before each kill explodes, so chains ripple outward.
-@export_range(0.0, 1.0, 0.01, "suffix:s") var souls_delay := 0.12
-
-@export_group("Quagmire")
-@export_range(0.0, 20.0, 0.05, "suffix:s") var quag_cooldown := 5.0
-## How far away you can aim the mud.
-@export_range(5.0, 60.0, 0.5, "suffix:m") var quag_range := 30.0
-@export_range(1.0, 20.0, 0.5, "suffix:m") var quag_radius := 7.0
-@export_range(0.5, 20.0, 0.5, "suffix:s") var quag_duration := 6.0
-## Share of their speed enemies lose in the mud.
-@export_range(0.0, 1.0, 0.05) var quag_slow := 0.6
-
-@export_group("Slipstream")
-## Enemies this close to you while you slide are knocked aside.
-@export_range(0.3, 5.0, 0.1, "suffix:m") var slip_radius := 1.6
-@export_range(0.0, 40.0, 0.5, "suffix:m/s") var slip_knockback := 10.0
-## Damage per second to enemies a slide plows through.
-@export_range(0.0, 300.0, 1.0) var slip_dps := 60.0
-
-@export_group("Mirage")
-## How long enemies chase each decoy.
-@export_range(0.1, 10.0, 0.1, "suffix:s") var mirage_decoy_time := 2.0
-
-@export_group("Undertow")
-@export_range(0.0, 20.0, 0.05, "suffix:s") var undertow_cooldown := 6.0
-## How far away you can aim the whirlpool.
-@export_range(5.0, 60.0, 0.5, "suffix:m") var undertow_range := 30.0
-@export_range(1.0, 20.0, 0.5, "suffix:m") var undertow_radius := 8.0
-@export_range(0.5, 15.0, 0.5, "suffix:s") var undertow_duration := 4.0
-## How fast enemies in reach are dragged to the middle.
-@export_range(0.0, 40.0, 0.5, "suffix:m/s") var undertow_pull := 8.0
-## Damage per second to every enemy in the whirlpool.
-@export_range(0.0, 200.0, 1.0) var undertow_dps := 15.0
-
 @export_group("Stone Spring")
 @export_range(0.0, 20.0, 0.05, "suffix:s") var spring_cooldown := 4.0
-## How tall the pillar rises. You need ground within this (plus 1 m) below.
+## How tall the pyramid rises (its base is twice as wide, so its sides are
+## 45 degrees: a floor you can slide down). You need ground within this
+## (plus 1 m) below.
 @export_range(1.0, 10.0, 0.1, "suffix:m") var spring_height := 3.0
-## Upward speed of the launch.
+## Upward speed of the launch. Your horizontal speed is kept.
 @export_range(0.0, 40.0, 0.5, "suffix:m/s") var spring_up := 14.0
-## Forward speed of the launch (or your own, if faster).
-@export_range(0.0, 40.0, 0.5, "suffix:m/s") var spring_forward := 10.0
-## How long the pillar stands; you can wall run on it.
+## How long the pyramid stands.
 @export_range(0.5, 30.0, 0.5, "suffix:s") var spring_duration := 5.0
-
-@export_group("Crystal Sentry")
-@export_range(0.0, 30.0, 0.05, "suffix:s") var sentry_cooldown := 8.0
-@export_range(1.0, 60.0, 0.5, "suffix:s") var sentry_duration := 10.0
-## Seconds between shots.
-@export_range(0.05, 3.0, 0.05, "suffix:s") var sentry_interval := 0.35
-@export_range(2.0, 60.0, 0.5, "suffix:m") var sentry_range := 25.0
-@export_range(0.0, 300.0, 1.0) var sentry_damage := 20.0
 
 @export_group("Burrow")
 @export_range(0.0, 20.0, 0.05, "suffix:s") var burrow_cooldown := 4.0
@@ -214,22 +161,409 @@ extends Resource
 ## Enemies this close to your path are hit.
 @export_range(0.2, 5.0, 0.1, "suffix:m") var flash_width := 1.5
 
+@export_group("Meteor")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var strike_cooldown := 3.0
+## How far away you can aim it.
+@export_range(5.0, 80.0, 0.5, "suffix:m") var strike_range := 40.0
+## Seconds from the cast until it lands.
+@export_range(0.1, 5.0, 0.05, "suffix:s") var strike_delay := 0.8
+@export_range(0.0, 400.0, 1.0) var strike_damage := 80.0
+@export_range(0.5, 20.0, 0.1, "suffix:m") var strike_radius := 5.0
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var strike_knockback := 10.0
+
+@export_group("Lightning Bolt")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var bolt_cooldown := 1.0
+@export_range(5.0, 150.0, 1.0, "suffix:m/s") var bolt_speed := 60.0
+@export_range(0.0, 300.0, 1.0) var bolt_damage := 40.0
+## How many more enemies it jumps to after the first.
+@export_range(0, 20, 1) var bolt_bounces := 4
+## How far each jump reaches.
+@export_range(1.0, 30.0, 0.5, "suffix:m") var bolt_bounce_range := 7.0
+
+@export_group("Eruption")
+@export_range(0.0, 60.0, 0.05, "suffix:s") var eruption_cooldown := 14.0
+## The countdown before it goes off, wherever you are then.
+@export_range(0.5, 30.0, 0.5, "suffix:s") var eruption_delay := 10.0
+@export_range(0.0, 1000.0, 1.0) var eruption_damage := 200.0
+@export_range(1.0, 40.0, 0.5, "suffix:m") var eruption_radius := 12.0
+@export_range(0.0, 60.0, 0.5, "suffix:m/s") var eruption_knockback := 18.0
+
+@export_group("Dragon Breath")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var breath_cooldown := 2.5
+@export_range(1.0, 30.0, 0.5, "suffix:m") var breath_range := 9.0
+## The cone's full width.
+@export_range(5.0, 180.0, 1.0, "suffix:°") var breath_angle := 50.0
+## Burn damage per second on every enemy set ablaze.
+@export_range(0.0, 200.0, 1.0) var breath_dps := 25.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var breath_burn_time := 4.0
+
+@export_group("Quicksand")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var quicksand_cooldown := 5.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var quicksand_range := 30.0
+@export_range(1.0, 20.0, 0.5, "suffix:m") var quicksand_radius := 6.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var quicksand_duration := 6.0
+## Share of their speed enemies lose in it.
+@export_range(0.0, 1.0, 0.05) var quicksand_slow := 0.6
+@export_range(0.0, 200.0, 1.0) var quicksand_dps := 15.0
+
+@export_group("Geyser")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var geyser_cooldown := 5.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var geyser_range := 30.0
+## Seconds before it starts throwing.
+@export_range(0.0, 3.0, 0.05, "suffix:s") var geyser_delay := 0.5
+## How long it keeps throwing after that.
+@export_range(0.5, 20.0, 0.5, "suffix:s") var geyser_duration := 4.0
+@export_range(0.5, 6.0, 0.1, "suffix:m") var geyser_radius := 1.6
+## How high it throws you. Your horizontal speed is kept.
+@export_range(1.0, 40.0, 0.5, "suffix:m") var geyser_height := 12.0
+## Upward speed it throws enemies at.
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var geyser_enemy_up := 16.0
+
+@export_group("Body Surf")
+## Share of the normal slide friction left.
+@export_range(0.0, 1.0, 0.01) var surf_friction_share := 0.15
+
+@export_group("Blizzard")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var blizzard_cooldown := 7.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var blizzard_range := 35.0
+@export_range(1.0, 20.0, 0.5, "suffix:m") var blizzard_radius := 7.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var blizzard_duration := 4.0
+@export_range(0.0, 200.0, 1.0) var blizzard_dps := 15.0
+
+@export_group("Splash Aura")
+@export_range(0.2, 20.0, 0.1, "suffix:s") var splash_interval := 3.0
+@export_range(0.5, 15.0, 0.1, "suffix:m") var splash_radius := 4.5
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var splash_knockback := 14.0
+
+@export_group("From the Depths")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var depths_cooldown := 8.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var depths_range := 30.0
+## Seconds before the leviathan rises.
+@export_range(0.1, 5.0, 0.05, "suffix:s") var depths_delay := 1.2
+## Every enemy this close to the middle is eaten.
+@export_range(0.5, 15.0, 0.1, "suffix:m") var depths_radius := 4.5
+## Extra top speed you get when it rises, as a share of normal.
+@export_range(0.0, 2.0, 0.05) var depths_boost := 0.3
+@export_range(0.1, 20.0, 0.1, "suffix:s") var depths_boost_time := 3.0
+
+@export_group("Life Drain")
+@export_range(0.5, 15.0, 0.1, "suffix:m") var drain_radius := 5.0
+## Damage per second to each enemy in reach.
+@export_range(0.0, 200.0, 1.0) var drain_dps := 12.0
+## Share of the damage dealt that heals you.
+@export_range(0.0, 1.0, 0.05) var drain_heal_share := 0.5
+## Most health it can give back per second.
+@export_range(0.0, 100.0, 0.5) var drain_heal_cap := 6.0
+
+@export_group("Tornado")
+## Seconds from one tornado to the next.
+@export_range(0.5, 30.0, 0.1, "suffix:s") var tornado_interval := 4.0
+## How long each tornado circles you.
+@export_range(0.2, 10.0, 0.1, "suffix:s") var tornado_duration := 2.0
+## How far from you it circles.
+@export_range(0.5, 15.0, 0.1, "suffix:m") var tornado_orbit := 4.0
+## Turns around you per second.
+@export_range(0.05, 5.0, 0.05) var tornado_turns := 0.75
+## The tornado's own reach.
+@export_range(0.3, 6.0, 0.1, "suffix:m") var tornado_radius := 1.8
+@export_range(0.0, 300.0, 1.0) var tornado_dps := 60.0
+## Enemies it touches are thrown away from you this fast.
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var tornado_push := 12.0
+
+@export_group("Diamond Skin")
+## Damage to an enemy you touch, per m/s of your speed.
+@export_range(0.0, 20.0, 0.1) var diamond_damage_per_speed := 3.0
+## Damage even standing still.
+@export_range(0.0, 200.0, 1.0) var diamond_min_damage := 5.0
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var diamond_knockback := 12.0
+
+@export_group("Mirror Burst")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var mirror_cooldown := 3.0
+## How far in front of you the panel appears.
+@export_range(0.5, 15.0, 0.1, "suffix:m") var mirror_distance := 3.0
+@export_range(0.05, 3.0, 0.05, "suffix:s") var mirror_delay := 0.4
+@export_range(0.5, 15.0, 0.1, "suffix:m") var mirror_width := 4.0
+@export_range(0.5, 10.0, 0.1, "suffix:m") var mirror_height := 3.0
+## How far out from each face the burst reaches enemies.
+@export_range(0.5, 20.0, 0.5, "suffix:m") var mirror_reach := 6.0
+@export_range(0.0, 300.0, 1.0) var mirror_damage := 50.0
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var mirror_knockback := 16.0
+## You are pushed back too if you are this close to the panel.
+@export_range(0.5, 20.0, 0.5, "suffix:m") var mirror_self_range := 5.0
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var mirror_self_push := 16.0
+
+@export_group("Rolling Boulder")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var boulder_cooldown := 4.0
+## Rolling speed (or yours, if faster).
+@export_range(2.0, 60.0, 0.5, "suffix:m/s") var boulder_speed := 18.0
+## The roll ends after this long, or at a wall.
+@export_range(0.2, 10.0, 0.1, "suffix:s") var boulder_time := 2.0
+@export_range(0.0, 300.0, 1.0) var boulder_damage := 40.0
+## Enemies this close to you are rammed.
+@export_range(0.5, 5.0, 0.1, "suffix:m") var boulder_radius := 1.6
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var boulder_knockback := 14.0
+
+@export_group("Air Slash")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var slash_cooldown := 1.2
+@export_range(1.0, 15.0, 0.5, "suffix:m") var slash_range := 4.5
+## The arc's full width.
+@export_range(10.0, 360.0, 1.0, "suffix:°") var slash_angle := 100.0
+@export_range(0.0, 400.0, 1.0) var slash_damage := 90.0
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var slash_knockback := 6.0
+
+@export_group("Crush")
+## Starts once you smash.
+@export_range(0.0, 20.0, 0.05, "suffix:s") var crush_cooldown := 5.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var crush_range := 30.0
+@export_range(1.0, 20.0, 0.5, "suffix:m") var crush_radius := 6.0
+## How high the enemies are lifted.
+@export_range(0.5, 15.0, 0.5, "suffix:m") var crush_height := 5.0
+## Without a second click they are smashed down after this long.
+@export_range(0.5, 10.0, 0.1, "suffix:s") var crush_hold := 3.0
+@export_range(0.0, 400.0, 1.0) var crush_damage := 60.0
+## Each lifted enemy hits everything within this of where it lands.
+@export_range(0.3, 5.0, 0.1, "suffix:m") var crush_splash := 1.5
+
+@export_group("Starfall")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var starfall_cooldown := 6.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var starfall_range := 35.0
+@export_range(1.0, 20.0, 0.5, "suffix:m") var starfall_radius := 7.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var starfall_duration := 4.0
+## Seconds between stars.
+@export_range(0.02, 2.0, 0.01, "suffix:s") var starfall_interval := 0.15
+@export_range(0.0, 300.0, 1.0) var starfall_damage := 35.0
+## Extra top speed while you are in the area, as a share of normal.
+@export_range(0.0, 2.0, 0.05) var starfall_boost := 0.35
+
+@export_group("Haste")
+## Cooldown cut per spell you cast.
+@export_range(0.0, 0.5, 0.01) var haste_per_cast := 0.08
+## Most it can cut.
+@export_range(0.0, 0.95, 0.01) var haste_max := 0.4
+## How long each stack lasts.
+@export_range(0.5, 30.0, 0.5, "suffix:s") var haste_stack_time := 6.0
+
+@export_group("Scalding Wake")
+@export_range(0.0, 200.0, 1.0) var wake_dps := 40.0
+@export_range(0.3, 5.0, 0.1, "suffix:m") var wake_radius := 1.4
+## How long each puff of steam lingers.
+@export_range(0.2, 10.0, 0.1, "suffix:s") var wake_life := 2.5
+## A new puff every this far you sprint.
+@export_range(0.2, 5.0, 0.1, "suffix:m") var wake_spacing := 0.8
+
+@export_group("Steam Vent")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var vent_cooldown := 5.0
+@export_range(0.2, 10.0, 0.1, "suffix:s") var vent_duration := 3.0
+## How far each of the six jets reaches.
+@export_range(1.0, 20.0, 0.5, "suffix:m") var vent_length := 8.0
+@export_range(0.2, 5.0, 0.1, "suffix:m") var vent_width := 1.2
+@export_range(0.0, 200.0, 1.0) var vent_dps := 40.0
+## Enemies in a jet are pushed out along it this fast.
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var vent_push := 10.0
+
+@export_group("Obsidian Wall")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var wall_cooldown := 7.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var wall_duration := 5.0
+## How far in front of you it rises.
+@export_range(1.0, 15.0, 0.5, "suffix:m") var wall_distance := 3.0
+@export_range(1.0, 30.0, 0.5, "suffix:m") var wall_length := 8.0
+@export_range(1.0, 10.0, 0.1, "suffix:m") var wall_height := 3.5
+## Damage per second to enemies touching it.
+@export_range(0.0, 200.0, 1.0) var wall_dps := 40.0
+
+@export_group("Decoy")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var decoy_cooldown := 8.0
+## Enemies chase it this long, then it explodes.
+@export_range(0.5, 15.0, 0.5, "suffix:s") var decoy_time := 3.0
+@export_range(0.0, 400.0, 1.0) var decoy_damage := 80.0
+@export_range(0.5, 15.0, 0.1, "suffix:m") var decoy_radius := 5.0
+
+@export_group("Oil Spray")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var oil_cooldown := 4.0
+@export_range(5.0, 100.0, 1.0, "suffix:m/s") var oil_speed := 30.0
+## How far the oil splashes where the blob lands.
+@export_range(0.5, 15.0, 0.1, "suffix:m") var oil_radius := 4.0
+## Oil wears off after this long.
+@export_range(0.5, 30.0, 0.5, "suffix:s") var oil_time := 8.0
+## An oiled enemy's first Fire hit is multiplied by this.
+@export_range(1.0, 10.0, 0.1) var oil_bonus := 2.5
+
+@export_group("Steadfast")
+## A stack for every this far you go.
+@export_range(0.5, 30.0, 0.5, "suffix:m") var steadfast_distance := 6.0
+@export_range(1, 50, 1) var steadfast_max := 8
+## Extra top speed per stack, as a share of normal.
+@export_range(0.0, 0.5, 0.01) var steadfast_speed := 0.04
+## Extra damage per stack, as a share.
+@export_range(0.0, 0.5, 0.01) var steadfast_damage := 0.06
+## Stacks lost per second even going straight.
+@export_range(0.0, 5.0, 0.05) var steadfast_decay := 0.3
+## Stacks lost per degree you turn.
+@export_range(0.0, 1.0, 0.005) var steadfast_turn_decay := 0.05
+
+@export_group("Carbon Copy")
+## Its cooldown, as a share of the copied spell's.
+@export_range(0.0, 1.0, 0.05) var copy_share := 0.5
+
+@export_group("Forge")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var forge_cooldown := 6.0
+## Your next damaging spell's damage is multiplied by this.
+@export_range(1.0, 5.0, 0.05) var forge_bonus := 1.75
+
+@export_group("Ripple")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var ripple_cooldown := 6.0
+## Your next area spell's size is multiplied by this.
+@export_range(1.0, 4.0, 0.05) var ripple_bonus := 1.6
+
+@export_group("Sunflare")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var sunflare_cooldown := 6.0
+@export_range(1.0, 25.0, 0.5, "suffix:m") var sunflare_radius := 8.0
+@export_range(0.1, 10.0, 0.1, "suffix:s") var sunflare_stun := 2.0
+
+@export_group("Firestorm")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var firestorm_cooldown := 8.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var firestorm_duration := 5.0
+@export_range(0.5, 15.0, 0.1, "suffix:m") var firestorm_radius := 4.5
+## Damage per second standing still.
+@export_range(0.0, 200.0, 1.0) var firestorm_dps := 10.0
+## Extra damage per second for each m/s of your speed.
+@export_range(0.0, 20.0, 0.1) var firestorm_dps_per_speed := 2.0
+
+@export_group("Magic Missile")
+@export_range(0.2, 30.0, 0.1, "suffix:s") var missile_interval := 2.5
+@export_range(1, 12, 1) var missile_count := 3
+@export_range(2.0, 80.0, 1.0, "suffix:m/s") var missile_speed := 22.0
+## How quickly a missile turns toward its target.
+@export_range(0.5, 30.0, 0.5) var missile_turn := 6.0
+@export_range(0.0, 300.0, 1.0) var missile_damage := 25.0
+## Missiles only fly when an enemy is this close.
+@export_range(2.0, 80.0, 1.0, "suffix:m") var missile_range := 30.0
+
+@export_group("Sand Blast")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var sandblast_cooldown := 3.0
+@export_range(1.0, 20.0, 0.5, "suffix:m") var sandblast_range := 6.0
+@export_range(10.0, 360.0, 1.0, "suffix:°") var sandblast_angle := 90.0
+@export_range(0.0, 300.0, 1.0) var sandblast_damage := 30.0
+## How long hit enemies run away from you.
+@export_range(0.1, 15.0, 0.1, "suffix:s") var sandblast_flee := 3.0
+
+@export_group("Healing Spring")
+@export_range(0.0, 60.0, 0.05, "suffix:s") var heal_cooldown := 10.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var heal_range := 25.0
+@export_range(0.5, 10.0, 0.1, "suffix:m") var heal_radius := 2.5
+@export_range(0.5, 30.0, 0.5, "suffix:s") var heal_duration := 6.0
+## Health per second while you stand in it.
+@export_range(0.0, 100.0, 0.5) var heal_rate := 10.0
+
+@export_group("Parasite")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var parasite_cooldown := 4.0
+@export_range(5.0, 120.0, 1.0, "suffix:m/s") var parasite_speed := 35.0
+@export_range(0.0, 300.0, 1.0) var parasite_dps := 40.0
+@export_range(0.2, 15.0, 0.1, "suffix:s") var parasite_time := 3.0
+## If the host dies while it feeds, it bursts for this.
+@export_range(0.0, 400.0, 1.0) var parasite_burst_damage := 60.0
+@export_range(0.5, 15.0, 0.1, "suffix:m") var parasite_burst_radius := 4.0
+
+@export_group("Storm")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var storm_cooldown := 8.0
+@export_range(1.0, 25.0, 0.5, "suffix:m") var storm_radius := 9.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var storm_duration := 5.0
+## Seconds between strikes.
+@export_range(0.05, 3.0, 0.05, "suffix:s") var storm_interval := 0.35
+@export_range(0.0, 300.0, 1.0) var storm_damage := 40.0
+@export_range(0.3, 5.0, 0.1, "suffix:m") var storm_strike_radius := 1.5
+## Speed added along your motion when a strike hits you.
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var storm_burst := 10.0
+
+@export_group("Rip Current")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var rip_cooldown := 3.0
+@export_range(5.0, 60.0, 0.5, "suffix:m") var rip_range := 30.0
+@export_range(1.0, 20.0, 0.5, "suffix:m") var rip_radius := 7.0
+## How fast it drags enemies to its middle (Black Hole: 14).
+@export_range(0.0, 40.0, 0.5, "suffix:m/s") var rip_pull := 4.0
+@export_range(0.0, 200.0, 1.0) var rip_dps := 10.0
+
+@export_group("Lightrail")
+@export_range(0.0, 20.0, 0.05, "suffix:s") var rail_cooldown := 5.0
+@export_range(2.0, 60.0, 0.5, "suffix:m") var rail_length := 25.0
+@export_range(0.5, 6.0, 0.1, "suffix:m") var rail_width := 2.0
+@export_range(0.5, 30.0, 0.5, "suffix:s") var rail_duration := 6.0
+## Push along your slide while you slide on it.
+@export_range(0.0, 200.0, 1.0, "suffix:m/s²") var rail_accel := 30.0
+## Top speed the rail pushes you to.
+@export_range(5.0, 80.0, 0.5, "suffix:m/s") var rail_max_speed := 32.0
+
+@export_group("Poison Cloud")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var poison_cooldown := 6.0
+@export_range(1.0, 25.0, 0.5, "suffix:m") var poison_radius := 7.0
+@export_range(0.0, 200.0, 1.0) var poison_dps := 12.0
+@export_range(0.5, 20.0, 0.5, "suffix:s") var poison_time := 5.0
+
+@export_group("Recall Tower")
+## Starts once you warp to the tower, or when it crumbles.
+@export_range(0.0, 30.0, 0.05, "suffix:s") var tower_cooldown := 4.0
+@export_range(5.0, 80.0, 0.5, "suffix:m") var tower_range := 40.0
+@export_range(1.0, 60.0, 0.5, "suffix:s") var tower_duration := 15.0
+
+@export_group("Void Form")
+@export_range(0.0, 30.0, 0.05, "suffix:s") var void_cooldown := 10.0
+@export_range(0.2, 15.0, 0.1, "suffix:s") var void_duration := 3.0
+
+@export_group("Radiant Aura")
+## Extra walk, sprint, slide and wall run speed, as a share of normal.
+@export_range(0.0, 1.0, 0.01) var aura_speed_bonus := 0.2
+
 @export_group("Passives")
 ## After switching a passive on, it can't be switched on again for this long.
 @export_range(0.0, 10.0, 0.05, "suffix:s") var passive_cooldown := 0.5
 
-## Every spell's cooldown setting, by SpellBook id.
+## Every active spell's cooldown setting, by SpellBook id. Passives use
+## passive_cooldown; Carbon Copy's comes from the spell it copies.
 const COOLDOWNS := {
 	&"fireball": "fireball_cooldown", &"tidal_wave": "tidal_cooldown", &"quake": "quake_cooldown",
 	&"updraft": "updraft_cooldown", &"sunlance": "sunlance_cooldown", &"black_hole": "black_hole_cooldown",
 	&"steam_jet": "steam_cooldown", &"meteor_dive": "meteor_cooldown", &"blast_jump": "blast_cooldown",
-	&"radiant_aura": "passive_cooldown", &"kindled_souls": "passive_cooldown", &"quagmire": "quag_cooldown",
-	&"slipstream": "passive_cooldown", &"mirage": "passive_cooldown", &"undertow": "undertow_cooldown",
-	&"stone_spring": "spring_cooldown", &"crystal_sentry": "sentry_cooldown", &"burrow": "burrow_cooldown",
-	&"flash_step": "flash_cooldown", &"void_tether": "tether_cooldown", &"eclipse_step": "eclipse_cooldown",
+	&"stone_spring": "spring_cooldown", &"burrow": "burrow_cooldown", &"flash_step": "flash_cooldown",
+	&"void_tether": "tether_cooldown", &"eclipse_step": "eclipse_cooldown",
+	&"meteor": "strike_cooldown", &"lightning_bolt": "bolt_cooldown", &"eruption": "eruption_cooldown",
+	&"dragon_breath": "breath_cooldown", &"quicksand": "quicksand_cooldown", &"geyser": "geyser_cooldown",
+	&"blizzard": "blizzard_cooldown", &"from_the_depths": "depths_cooldown", &"mirror_burst": "mirror_cooldown",
+	&"rolling_boulder": "boulder_cooldown", &"air_slash": "slash_cooldown", &"crush": "crush_cooldown",
+	&"starfall": "starfall_cooldown", &"steam_vent": "vent_cooldown", &"obsidian_wall": "wall_cooldown",
+	&"decoy": "decoy_cooldown", &"oil_spray": "oil_cooldown", &"forge": "forge_cooldown",
+	&"ripple": "ripple_cooldown", &"sunflare": "sunflare_cooldown", &"firestorm": "firestorm_cooldown",
+	&"sand_blast": "sandblast_cooldown", &"healing_spring": "heal_cooldown", &"parasite": "parasite_cooldown",
+	&"storm": "storm_cooldown", &"rip_current": "rip_cooldown", &"lightrail": "rail_cooldown",
+	&"poison_cloud": "poison_cooldown", &"recall_tower": "tower_cooldown", &"void_form": "void_cooldown",
+}
+
+## Spells placed on the ground where you aim: [range setting, radius setting
+## or a fixed radius]. The range decides whether they can be cast, the
+## radius the size of the ring that shows where they would land.
+const AIM_AREAS := {
+	&"meteor_dive": ["meteor_range", "meteor_radius"], &"meteor": ["strike_range", "strike_radius"],
+	&"quicksand": ["quicksand_range", "quicksand_radius"], &"geyser": ["geyser_range", "geyser_radius"],
+	&"blizzard": ["blizzard_range", "blizzard_radius"], &"from_the_depths": ["depths_range", "depths_radius"],
+	&"crush": ["crush_range", "crush_radius"], &"starfall": ["starfall_range", "starfall_radius"],
+	&"healing_spring": ["heal_range", "heal_radius"], &"rip_current": ["rip_range", "rip_radius"],
+	&"recall_tower": ["tower_range", 1.0],
 }
 
 
-## Seconds before `spell_id` can be cast again.
+## Seconds before `spell_id` can be cast again (Carbon Copy: see SpellCrafter).
 func cooldown_for(spell_id: StringName) -> float:
 	return float(get(COOLDOWNS.get(spell_id, "passive_cooldown")))
+
+
+## How far away a spell placed on the ground can land, or 0 if it is not one.
+func aim_range(spell_id: StringName) -> float:
+	var area: Array = AIM_AREAS.get(spell_id, [])
+	return 0.0 if area.is_empty() else float(get(area[0]))
+
+
+## The radius of a ground-placed spell's marker ring.
+func aim_radius(spell_id: StringName) -> float:
+	var area: Array = AIM_AREAS.get(spell_id, [])
+	if area.is_empty():
+		return 0.0
+	return float(area[1]) if area[1] is float else float(get(area[1]))
